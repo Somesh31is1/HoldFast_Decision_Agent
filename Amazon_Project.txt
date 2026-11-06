@@ -1,0 +1,9 @@
+ Holdfast — Precision Agriculture Weather Advisor
+
+What it is: An Alexa+ MCP plug-in that tells farmers whether GPS-guided fieldwork will hold its accuracy today, based on NOAA space weather forecasts. Uses NOAA data files to assess ionospheric conditions.
+
+Why it's unique: Precision agriculture depends on GPS accuracy, which is affected by space weather. No consumer product addresses this. It's a niche, high-value problem with a clear technical solution.
+
+Real-world potential: A subscription tool for large-scale farms using GPS-guided tractors and equipment.
+
+Technical angle: Self-hosted MCP server over Streamable HTTP. Tools for fetching NOAA data and assessing field operation viability.
