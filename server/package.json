@@ -1,0 +1,25 @@
+{
+  "name": "holdfast-server",
+  "version": "1.0.0",
+  "description": "Holdfast MCP Server and Decision Engine",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "test:step1": "tsx src/test-step1.ts",
+    "build": "tsc"
+  },
+  "keywords": [
+    "mcp",
+    "alexa",
+    "noaa",
+    "space-weather",
+    "agriculture"
+  ],
+  "author": "Somesh Patil",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
