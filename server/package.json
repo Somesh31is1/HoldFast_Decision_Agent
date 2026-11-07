@@ -6,6 +6,7 @@
   "main": "dist/index.js",
   "scripts": {
     "test:step1": "tsx src/test-step1.ts",
+    "test:step2": "tsx src/test-step2.ts",
     "build": "tsc"
   },
   "keywords": [
@@ -17,6 +18,11 @@
   ],
   "author": "Somesh Patil",
   "license": "MIT",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.758.0",
+    "@aws-sdk/lib-dynamodb": "^3.758.0",
+    "dotenv": "^16.4.7"
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "tsx": "^4.23.15",
