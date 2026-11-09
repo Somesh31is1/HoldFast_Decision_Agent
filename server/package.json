@@ -8,6 +8,7 @@
     "test:step1": "tsx src/test-step1.ts",
     "test:step2": "tsx src/test-step2.ts",
     "test:step3": "tsx src/test-step3.ts",
+    "test:step4": "tsx src/test-step4.ts",
     "start": "tsx src/index.ts",
     "build": "tsc"
   },
@@ -23,6 +24,7 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.758.0",
     "@aws-sdk/lib-dynamodb": "^3.758.0",
+    "@google/generative-ai": "^0.24.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "dotenv": "^16.4.7",
     "zod": "^4.6.7"

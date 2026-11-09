@@ -11,6 +11,7 @@ import {
   saveField,
   resolveFieldOrCoordinates,
 } from './resources/dynamoFields.js';
+import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
 
 dotenv.config();
 
@@ -194,6 +195,25 @@ export const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ weather, assessment }));
       } catch (err: any) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // Endpoint D: AI Advisor / Voice Assistant (/ask)
+  if (req.method === 'POST' && url.pathname === '/ask') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const query = payload.query || 'Can I plant the North field today?';
+        const advisorResult = await askHoldfastAdvisor(query);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(advisorResult));
+      } catch (err: any) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err.message }));
       }
     });
