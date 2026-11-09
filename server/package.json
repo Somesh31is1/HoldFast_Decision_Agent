@@ -9,6 +9,8 @@
     "test:step2": "tsx src/test-step2.ts",
     "test:step3": "tsx src/test-step3.ts",
     "test:step4": "tsx src/test-step4.ts",
+    "test:step5": "tsx src/test-step5.ts",
+    "bundle": "tsx scripts/bundleLambda.ts",
     "start": "tsx src/index.ts",
     "build": "tsc"
   },
@@ -30,7 +32,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/archiver": "^6.0.4",
     "@types/node": "^26.6.6",
+    "archiver": "^8.0.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
