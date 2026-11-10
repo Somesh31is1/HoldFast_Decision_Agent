@@ -189,8 +189,25 @@ export const server = http.createServer(async (req, res) => {
             ? { latitude: payload.latitude, longitude: payload.longitude, name: payload.name }
             : payload.field || 'north-field'
         );
-        const weather = await fetchSpaceWeather();
-        const assessment = calculateGpsDrift(field, weather.kpIndex);
+        const rawWeather = await fetchSpaceWeather();
+        let effectiveKp = rawWeather.kpIndex;
+        let stormLevel = rawWeather.stormLevel;
+        let description = rawWeather.description;
+
+        if (payload.scenario === 'storm-g2' || payload.simulatedKp === 5.5) {
+          effectiveKp = 5.5;
+          stormLevel = 'G2 (Moderate Storm)';
+          description = 'Moderate geomagnetic storm (Kp 5.5). Ionospheric gradient elevation.';
+        } else if (payload.scenario === 'storm-g4' || payload.simulatedKp === 7.8) {
+          effectiveKp = 7.8;
+          stormLevel = 'G4 (Severe Storm)';
+          description = 'Severe geomagnetic storm (Kp 7.8). Scintillation and carrier cycle slips.';
+        } else if (typeof payload.simulatedKp === 'number') {
+          effectiveKp = payload.simulatedKp;
+        }
+
+        const weather = { ...rawWeather, kpIndex: effectiveKp, stormLevel, description };
+        const assessment = calculateGpsDrift(field, effectiveKp);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ weather, assessment }));
       } catch (err: any) {

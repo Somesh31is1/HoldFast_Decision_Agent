@@ -15,6 +15,7 @@ export interface FarmField {
   fieldId: string;          // Unique ID, e.g. "north-field"
   name: string;             // Display name, e.g. "North Field"
   latitude: number;         // GPS latitude (e.g. 48.2 for North Dakota)
+  longitude?: number;        // GPS longitude (e.g. -98.3)
   cropType?: string;        // Optional: e.g. "Corn" or "Soybeans"
 }
 
@@ -30,6 +31,8 @@ export interface DriftAssessment {
   fieldId: string;
   fieldName: string;
   latitude: number;
+  longitude?: number;
+  geomagneticLat?: number;    // Calculated geomagnetic dipole latitude
   kpIndex: number;
   driftInches: number;        // Calculated GPS error in inches
   tecUnits?: number;          // Total Electron Content in TECU (e.g. 15.2 or 85.0)
