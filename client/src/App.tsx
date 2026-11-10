@@ -10,6 +10,9 @@ import {
   MapPin,
   Compass,
   Cpu,
+  Radio,
+  Satellite,
+  Layers,
 } from 'lucide-react';
 
 export function App() {
@@ -61,7 +64,7 @@ export function App() {
           return;
         }
       } catch {
-        // Local fallback
+        // Local fallback active
       }
       setApiOnline(false);
     }
@@ -122,7 +125,7 @@ export function App() {
 
       setTelemetryData(telemetry);
       setApiOnline(true);
-    } catch (err: any) {
+    } catch {
       setApiOnline(false);
 
       // Client-side Appleton-Hartree plasma physics engine
@@ -277,7 +280,6 @@ export function App() {
   // Handle map pin selection — updates coordinates and resets decision until Alexa is asked!
   const handleSelectMapLocation = (loc: { latitude: number; longitude: number; name?: string }) => {
     setSelectedLocation(loc);
-    // User picked a new field: require asking Alexa to evaluate this specific new field!
     setDecisionRevealed(false);
     setLastReply('');
     setLastQuery('');
@@ -317,44 +319,44 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0E17] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black">
-      {/* Top Navbar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-2xl px-6 sm:px-10 lg:px-16 py-5 flex flex-wrap items-center justify-between gap-6 sticky top-0 z-50 shadow-2xl">
-        <div className="flex items-center space-x-4">
-          <div className="p-3.5 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-blue-600 shadow-xl shadow-cyan-500/25 text-white font-black text-2xl flex items-center justify-center">
+    <div className="min-h-screen bg-[#080C14] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black">
+      {/* Top Navigation Bar */}
+      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl px-6 sm:px-10 lg:px-16 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50 shadow-xl">
+        <div className="flex items-center space-x-3.5">
+          <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-blue-600 shadow-lg shadow-cyan-500/20 text-white font-bold text-lg flex items-center justify-center">
             🌾
           </div>
           <div>
-            <div className="flex items-center space-x-3">
-              <h1 className="text-2xl font-black tracking-tight text-white flex items-center font-display">
+            <div className="flex items-center space-x-2.5">
+              <h1 className="text-lg font-bold tracking-tight text-white flex items-center">
                 HOLDFAST
-                <span className="ml-3 text-xs font-mono bg-cyan-950 text-cyan-300 border border-cyan-800 px-3 py-1 rounded-full font-bold uppercase tracking-wider">
+                <span className="ml-2.5 text-[10px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
                   Alexa+ Decision Agent
                 </span>
               </h1>
             </div>
-            <p className="text-sm text-slate-400 font-medium mt-0.5">
-              Precision Agriculture Space Weather &amp; GPS Ionospheric Scintillation Advisor
+            <p className="text-xs text-slate-400 font-normal">
+              Precision Agriculture Space Weather &amp; GPS Scintillation Advisor
             </p>
           </div>
         </div>
 
         {/* Server & Telemetry Status Pill */}
-        <div className="flex items-center space-x-4 text-sm">
+        <div className="flex items-center space-x-3 text-xs">
           {/* AWS Lambda Badge */}
-          <div className="flex items-center space-x-2.5 bg-slate-900/90 border border-slate-800 px-4 py-2.5 rounded-2xl shadow-md">
-            <Cloud className="w-4 h-4 text-cyan-400" />
-            <span className="font-semibold text-slate-300">AWS Lambda:</span>
-            <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 bg-slate-900/90 border border-slate-800 px-3.5 py-2 rounded-xl shadow-sm">
+            <Cloud className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="font-medium text-slate-300">AWS Lambda:</span>
+            <div className="flex items-center space-x-1.5">
               <div
-                className={`w-2.5 h-2.5 rounded-full ${apiOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
+                className={`w-2 h-2 rounded-full ${apiOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
               />
               <span
                 className={`font-semibold ${
                   apiOnline ? 'text-emerald-400' : 'text-amber-400'
                 }`}
               >
-                {apiOnline ? 'Connected' : 'Offline Engine'}
+                {apiOnline ? 'Connected' : 'Offline Mode'}
               </span>
             </div>
           </div>
@@ -362,7 +364,7 @@ export function App() {
           {/* Toggle between live AWS and local */}
           <button
             onClick={() => setApiUrl(apiUrl === DEFAULT_API_URL ? LOCAL_API_URL : DEFAULT_API_URL)}
-            className="text-xs font-mono font-bold text-slate-300 hover:text-cyan-300 bg-slate-900 border border-slate-800 px-4 py-2.5 rounded-2xl transition-all cursor-pointer hover:border-slate-700 shadow-md"
+            className="text-xs font-mono text-slate-400 hover:text-cyan-300 bg-slate-900 border border-slate-800 px-3 py-2 rounded-xl transition-all cursor-pointer hover:border-slate-700"
             title="Toggle API Endpoint"
           >
             {apiUrl === DEFAULT_API_URL ? 'Cloud: us-east-1' : 'Local: 3000'}
@@ -370,76 +372,113 @@ export function App() {
         </div>
       </header>
 
-      {/* Main Spacious & Scrollable Content */}
-      <main className="flex-1 w-full max-w-[1720px] mx-auto px-6 sm:px-10 lg:px-12 py-10 sm:py-14 flex flex-col space-y-16">
+      {/* Main Spacious & Truly Scrollable Content Container */}
+      <main className="flex-1 w-full max-w-[1560px] mx-auto px-4 sm:px-8 lg:px-12 py-10 sm:py-16 flex flex-col space-y-20">
         {/* ========================================================= */}
-        {/* SECTION 1: Top Command Station (Alexa + Satellite Map)   */}
+        {/* SECTION 1: Photographic Satellite Explorer & Field Ops    */}
         {/* ========================================================= */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-          {/* Left Column: Alexa+ Voice Station (4 cols) */}
-          <div className="lg:col-span-5 xl:col-span-4 glass-panel rounded-3xl overflow-hidden shadow-2xl flex flex-col border border-slate-800 min-h-[660px]">
-            <AlexaRing
-              state={alexaState}
-              onClick={handleToggleVoice}
-              lastQuery={lastQuery}
-              lastReply={lastReply}
-              onQuickQuery={handleAskAdvisor}
-            />
+        <section className="flex flex-col space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="flex items-center space-x-2 mb-1.5">
+                <Satellite className="w-4 h-4 text-cyan-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
+                  Photographic Satellite Explorer
+                </span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                High-Resolution Agricultural Crop Imagery
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
+                Inspect real green crop furrows and soil boundaries using Google Satellite Hybrid or Esri Maxar imagery. Drop a pin or detect your device GPS.
+              </p>
+            </div>
           </div>
 
-          {/* Right Column: Expansive Photographic Satellite Map (8 cols) */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col">
-            <FarmMap
-              onSelectLocation={handleSelectMapLocation}
-              onSaveField={handleSaveFieldToDb}
-              onAskAlexaForField={(field) => {
-                handleAskAdvisor(`Can I plant ${field.name || 'this field'} today?`);
-              }}
-              selectedLocation={selectedLocation}
-            />
-          </div>
+          {/* Majestic Full-Width Satellite Map Component */}
+          <FarmMap
+            onSelectLocation={handleSelectMapLocation}
+            onSaveField={handleSaveFieldToDb}
+            onAskAlexaForField={(field) => {
+              handleAskAdvisor(`Can I plant ${field.name || 'this field'} today?`);
+            }}
+            selectedLocation={selectedLocation}
+          />
         </section>
 
         {/* ========================================================= */}
-        {/* SECTION 2: Planting Decision & Telemetry Station          */}
+        {/* SECTION 2: Alexa+ Voice Station & Planting Decision       */}
         {/* ========================================================= */}
-        <section id="decision-station" className="w-full">
-          <TelemetryCard
-            data={telemetryData}
-            loading={loading}
-            decisionRevealed={decisionRevealed}
-            activeScenario={activeScenario}
-            onSelectScenario={handleSelectScenario}
-            onAskAlexa={handleAskAdvisor}
-            fieldName={selectedLocation.name}
-          />
+        <section id="decision-station" className="flex flex-col space-y-6">
+          <div>
+            <div className="flex items-center space-x-2 mb-1.5">
+              <Radio className="w-4 h-4 text-cyan-400" />
+              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
+                AI Voice Advisor &amp; Decision Station
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Appleton-Hartree Ionospheric Telemetry &amp; Decision
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
+              Consult Alexa via voice or click below to evaluate real-time NOAA solar weather and RTK auto-steer furrow drift.
+            </p>
+          </div>
+
+          {/* 2-Column Balanced Station */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left: Alexa+ Voice Station (5 cols) */}
+            <div className="lg:col-span-5 glass-panel rounded-3xl overflow-hidden shadow-xl flex flex-col border border-slate-800">
+              <AlexaRing
+                state={alexaState}
+                onClick={handleToggleVoice}
+                lastQuery={lastQuery}
+                lastReply={lastReply}
+                onQuickQuery={handleAskAdvisor}
+              />
+            </div>
+
+            {/* Right: Telemetry Card (7 cols) */}
+            <div className="lg:col-span-7 flex flex-col">
+              <TelemetryCard
+                data={telemetryData}
+                loading={loading}
+                decisionRevealed={decisionRevealed}
+                activeScenario={activeScenario}
+                onSelectScenario={handleSelectScenario}
+                onAskAlexa={handleAskAdvisor}
+                fieldName={selectedLocation.name}
+              />
+            </div>
+          </div>
         </section>
 
         {/* ========================================================= */}
         {/* SECTION 3: Amazon DynamoDB Farm Fields Registry           */}
         {/* ========================================================= */}
-        <section className="w-full glass-panel rounded-3xl p-8 sm:p-10 border border-slate-800 space-y-8 shadow-2xl">
+        <section className="flex flex-col space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center space-x-4">
-              <div className="p-3.5 bg-cyan-950 border border-cyan-500/40 rounded-2xl text-cyan-400 shadow-lg shadow-cyan-950/60">
-                <Database className="w-7 h-7 stroke-[2.2]" />
+            <div>
+              <div className="flex items-center space-x-2 mb-1.5">
+                <Database className="w-4 h-4 text-cyan-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
+                  Amazon DynamoDB Cloud Registry
+                </span>
               </div>
-              <div>
-                <h3 className="text-2xl font-black text-white font-display">
-                  Amazon DynamoDB Farm Registry
-                </h3>
-                <p className="text-sm text-slate-400 mt-0.5">
-                  Click any registered field to focus the photographic satellite map and prepare space weather calculations.
-                </p>
-              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                Registered Farm Field Acreages
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
+                Click any registered field card to focus the photographic satellite map directly on that property.
+              </p>
             </div>
 
-            <span className="text-sm font-bold text-cyan-300 bg-cyan-950 border border-cyan-800 px-4 py-2 rounded-2xl">
+            <span className="text-xs font-semibold text-cyan-300 bg-cyan-950 border border-cyan-800 px-3.5 py-1.5 rounded-xl">
               {farmFields.length} Acreages Registered
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {farmFields.map((farm) => {
               const isSelected =
                 Math.abs(selectedLocation.latitude - farm.latitude) < 0.001 &&
@@ -455,27 +494,27 @@ export function App() {
                       name: farm.name,
                     });
                   }}
-                  className={`p-6 rounded-3xl border transition-all duration-200 cursor-pointer flex flex-col justify-between space-y-4 shadow-xl hover:scale-[1.03] ${
+                  className={`p-5 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between space-y-3 shadow-md hover:scale-[1.02] ${
                     isSelected
-                      ? 'bg-slate-900 border-cyan-400 shadow-cyan-500/20 ring-2 ring-cyan-500/30'
+                      ? 'bg-slate-900 border-cyan-400 shadow-cyan-500/15 ring-2 ring-cyan-500/20'
                       : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900/60'
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div>
-                      <h4 className="text-base font-extrabold text-white line-clamp-1">{farm.name}</h4>
-                      <span className="text-sm text-cyan-400 font-semibold">Crop: {farm.cropType}</span>
+                      <h4 className="text-sm font-bold text-white line-clamp-1">{farm.name}</h4>
+                      <span className="text-xs text-cyan-400 font-medium">Crop: {farm.cropType}</span>
                     </div>
                     <div
-                      className={`w-3.5 h-3.5 rounded-full mt-1 ${
+                      className={`w-2.5 h-2.5 rounded-full mt-1 ${
                         isSelected ? 'bg-cyan-400 ring-4 ring-cyan-500/30' : 'bg-slate-700'
                       }`}
                     />
                   </div>
 
-                  <div className="font-mono text-xs text-slate-400 flex items-center justify-between pt-3 border-t border-slate-800">
-                    <span className="text-slate-300 font-semibold">{farm.latitude.toFixed(4)}° N</span>
-                    <span className="text-slate-300 font-semibold">{Math.abs(farm.longitude).toFixed(4)}° W</span>
+                  <div className="font-mono text-xs text-slate-400 flex items-center justify-between pt-2.5 border-t border-slate-800">
+                    <span className="text-slate-300">{farm.latitude.toFixed(4)}° N</span>
+                    <span className="text-slate-300">{Math.abs(farm.longitude).toFixed(4)}° W</span>
                   </div>
                 </div>
               );
@@ -486,52 +525,69 @@ export function App() {
         {/* ========================================================= */}
         {/* SECTION 4: Scientific Principles & Physics Lab            */}
         {/* ========================================================= */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div className="glass-panel rounded-3xl p-8 border border-slate-800 flex flex-col justify-between space-y-4 shadow-2xl">
-            <div className="flex items-center space-x-3 text-cyan-400">
-              <Cpu className="w-6 h-6 stroke-[2.2]" />
-              <h4 className="font-extrabold text-lg text-white">Appleton-Hartree Physics</h4>
+        <section className="flex flex-col space-y-6">
+          <div>
+            <div className="flex items-center space-x-2 mb-1.5">
+              <Layers className="w-4 h-4 text-cyan-400" />
+              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
+                Appleton-Hartree Physics Engine
+              </span>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed font-normal">
-              Computes electromagnetic signal phase velocity delay through free ionospheric electrons using{' '}
-              <code className="text-cyan-300 font-mono font-bold">Δρ = (40.3 · TEC) / f²</code> on the GPS L1 carrier (1575.42 MHz).
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Physical Science Behind Autonomous Planting Safety
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
+              How solar storms, ionospheric electron density, and baseline gradients cause RTK cycle slips.
             </p>
-            <span className="text-xs font-mono font-bold text-slate-400">Autonomous Carrier Phase Delay</span>
           </div>
 
-          <div className="glass-panel rounded-3xl p-8 border border-slate-800 flex flex-col justify-between space-y-4 shadow-2xl">
-            <div className="flex items-center space-x-3 text-purple-400">
-              <Compass className="w-6 h-6 stroke-[2.2]" />
-              <h4 className="font-extrabold text-lg text-white">Geomagnetic Dipole Latitude</h4>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
+              <div className="flex items-center space-x-2.5 text-cyan-400">
+                <Cpu className="w-4 h-4 stroke-[2.2]" />
+                <h4 className="font-bold text-sm text-white">Appleton-Hartree Delay</h4>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed font-normal">
+                Computes electromagnetic signal phase velocity delay through free ionospheric electrons using{' '}
+                <code className="text-cyan-300 font-mono font-bold">Δρ = (40.3 · TEC) / f²</code> on the GPS L1 carrier (1575.42 MHz).
+              </p>
+              <span className="text-[11px] font-mono text-slate-500">Autonomous Phase Retardation</span>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed font-normal">
-              Earth's magnetic pole is tilted by 11.5° toward North America (80.5°N, 72.5°W). North American farms experience higher auroral oval particle injection.
-            </p>
-            <span className="text-xs font-mono font-bold text-slate-400">Dipole Coordinate Transform</span>
-          </div>
 
-          <div className="glass-panel rounded-3xl p-8 border border-slate-800 flex flex-col justify-between space-y-4 shadow-2xl">
-            <div className="flex items-center space-x-3 text-amber-400">
-              <MapPin className="w-6 h-6 stroke-[2.2]" />
-              <h4 className="font-extrabold text-lg text-white">RTK Cycle-Slip Detection</h4>
+            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
+              <div className="flex items-center space-x-2.5 text-purple-400">
+                <Compass className="w-4 h-4 stroke-[2.2]" />
+                <h4 className="font-bold text-sm text-white">Geomagnetic Dipole Coordinate</h4>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed font-normal">
+                Earth's magnetic pole is tilted by 11.5° toward North America (80.5°N, 72.5°W). Northern agricultural basins experience elevated auroral oval particle precipitation.
+              </p>
+              <span className="text-[11px] font-mono text-slate-500">Dipole Transformation</span>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed font-normal">
-              When spatial gradients exceed 2 mm/km per 12 km baseline, carrier phase integer lock slips. Auto-steer tractors drop from Fixed to Float or Autonomous drift.
-            </p>
-            <span className="text-xs font-mono font-bold text-slate-400">Differential Scintillation</span>
+
+            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
+              <div className="flex items-center space-x-2.5 text-amber-400">
+                <MapPin className="w-4 h-4 stroke-[2.2]" />
+                <h4 className="font-bold text-sm text-white">RTK Cycle-Slip Detection</h4>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed font-normal">
+                When spatial gradients exceed 2 mm/km per 12 km baseline, carrier phase integer lock slips. Auto-steer tractors drop from Fixed to Float or Autonomous drift.
+              </p>
+              <span className="text-[11px] font-mono text-slate-500">Differential Scintillation</span>
+            </div>
           </div>
         </section>
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/80 py-8 px-6 sm:px-10 lg:px-16 text-sm text-slate-400 font-medium flex flex-wrap items-center justify-between gap-4 mt-12">
-        <div className="flex items-center space-x-2.5">
-          <span className="text-white font-bold">🌾 Holdfast Planting-Day Decision Agent</span>
+      <footer className="border-t border-slate-800/80 bg-slate-950/80 py-6 px-6 sm:px-10 lg:px-16 text-xs text-slate-400 font-normal flex flex-wrap items-center justify-between gap-4 mt-16">
+        <div className="flex items-center space-x-2">
+          <span className="text-white font-semibold">🌾 Holdfast Decision Agent</span>
           <span>•</span>
           <span>Alexa+ Track, AWS Builder Challenge &amp; Open Source Challenge</span>
         </div>
         <div>
-          <span>MIT License • Built for Hackathon Pair Programming</span>
+          <span>MIT License • Autonomous Precision Agriculture</span>
         </div>
       </footer>
     </div>

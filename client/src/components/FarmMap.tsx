@@ -73,16 +73,16 @@ export const FarmMap: React.FC<FarmMapProps> = ({
     PRESET_FARMS.forEach((farm) => {
       const icon = L.divIcon({
         className: 'custom-farm-marker',
-        html: `<div style="background-color: #06b6d4; width: 18px; height: 18px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 16px #06b6d4;"></div>`,
-        iconSize: [18, 18],
+        html: `<div style="background-color: #06b6d4; width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid white; box-shadow: 0 0 12px #06b6d4;"></div>`,
+        iconSize: [14, 14],
       });
 
       const marker = L.marker([farm.latitude, farm.longitude], { icon }).addTo(map);
       marker.bindPopup(`
-        <div style="font-family: inherit; font-size: 14px; padding: 6px;">
-          <b style="color: #06b6d4; font-size: 15px;">${farm.name}</b><br/>
-          <span style="color: #cbd5e1; font-weight: 500;">Crop: ${farm.cropType}</span><br/>
-          <span style="color: #94a3b8; font-size: 12px; font-family: monospace;">Lat: ${farm.latitude.toFixed(4)}°, Lon: ${farm.longitude.toFixed(4)}°</span>
+        <div style="font-family: inherit; font-size: 13px; padding: 4px;">
+          <b style="color: #06b6d4; font-size: 14px;">${farm.name}</b><br/>
+          <span style="color: #cbd5e1;">Crop: ${farm.cropType}</span><br/>
+          <span style="color: #94a3b8; font-size: 11px; font-family: monospace;">Lat: ${farm.latitude.toFixed(4)}°, Lon: ${farm.longitude.toFixed(4)}°</span>
         </div>
       `);
     });
@@ -124,11 +124,11 @@ export const FarmMap: React.FC<FarmMapProps> = ({
     const pinIcon = L.divIcon({
       className: 'custom-pin-marker',
       html: `<div style="position: relative; display: flex; align-items: center; justify-content: center;">
-              <div style="position: absolute; width: 38px; height: 38px; background: rgba(6,182,212,0.45); border-radius: 50%; animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-              <div style="background-color: #06b6d4; width: 20px; height: 20px; border-radius: 50%; border: 3px solid #080C14; box-shadow: 0 0 20px #06b6d4; z-index: 2;"></div>
+              <div style="position: absolute; width: 30px; height: 30px; background: rgba(6,182,212,0.4); border-radius: 50%; animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+              <div style="background-color: #06b6d4; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #080C14; box-shadow: 0 0 14px #06b6d4; z-index: 2;"></div>
             </div>`,
-      iconSize: [38, 38],
-      iconAnchor: [19, 19],
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
     });
 
     const marker = L.marker([lat, lng], { icon: pinIcon }).addTo(mapInstanceRef.current);
@@ -173,7 +173,7 @@ export const FarmMap: React.FC<FarmMapProps> = ({
         mapInstanceRef.current.flyTo([lat, lon], 14, { duration: 1.6 });
         dropPin(lat, lon, data[0].display_name.split(',')[0]);
       } else {
-        alert('Could not find that agricultural location. Try entering a city, county, or coordinates (e.g. "Grand Forks, ND").');
+        alert('Could not find that agricultural location. Try entering a city, county, or coordinates.');
       }
     } catch {
       alert('Search request failed. Please check internet connection.');
@@ -223,33 +223,33 @@ export const FarmMap: React.FC<FarmMapProps> = ({
   };
 
   return (
-    <div className="flex flex-col w-full space-y-6">
+    <div className="flex flex-col w-full">
       {/* Map Window Container */}
-      <div className="relative w-full h-[580px] sm:h-[640px] lg:h-[680px] rounded-3xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950 flex flex-col group">
+      <div className="relative w-full h-[480px] sm:h-[540px] lg:h-[580px] rounded-3xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950 flex flex-col group">
         {/* Top Controls Overlay */}
-        <div className="absolute top-5 left-5 right-5 z-[1000] flex flex-wrap items-center justify-between gap-3 pointer-events-none">
-          {/* Big Modern Search Box */}
+        <div className="absolute top-4 left-4 right-4 z-[1000] flex flex-wrap items-center justify-between gap-2.5 pointer-events-none">
+          {/* Search Box */}
           <form
             onSubmit={handleSearch}
-            className="flex items-center bg-slate-900/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl px-5 py-3.5 pointer-events-auto flex-1 max-w-lg transition-all focus-within:border-cyan-400 focus-within:ring-4 focus-within:ring-cyan-500/20"
+            className="flex items-center bg-slate-900/90 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-xl px-4 py-2 pointer-events-auto flex-1 max-w-sm transition-all focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-500/20"
           >
-            <Search className="w-5 h-5 text-cyan-400 mr-3 shrink-0" />
+            <Search className="w-4 h-4 text-cyan-400 mr-2.5 shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search farm, county, township, or coordinates..."
-              className="bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none w-full font-medium"
+              placeholder="Search farm, county, city..."
+              className="bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none w-full font-medium"
             />
             {isSearching && (
-              <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin shrink-0" />
+              <div className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin shrink-0" />
             )}
           </form>
 
           {/* Map Utility Actions */}
-          <div className="flex items-center space-x-3 pointer-events-auto">
+          <div className="flex items-center space-x-2 pointer-events-auto">
             {locationNotice && (
-              <span className="hidden xl:inline-flex items-center bg-slate-900/95 backdrop-blur-xl border border-cyan-500/40 text-cyan-300 text-xs font-mono px-4 py-2.5 rounded-2xl shadow-xl">
+              <span className="hidden xl:inline-flex items-center bg-slate-900/90 backdrop-blur-xl border border-cyan-500/30 text-cyan-300 text-xs font-mono px-3 py-1.5 rounded-xl shadow-md">
                 {locationNotice}
               </span>
             )}
@@ -257,21 +257,21 @@ export const FarmMap: React.FC<FarmMapProps> = ({
             {/* Detect GPS Button */}
             <button
               onClick={handleDetectLocation}
-              className="flex items-center space-x-2.5 bg-slate-900/95 hover:bg-slate-800 text-cyan-300 border border-slate-700 hover:border-cyan-400 rounded-2xl px-5 py-3.5 text-sm font-bold shadow-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
+              className="flex items-center space-x-1.5 bg-slate-900/90 hover:bg-slate-800 text-cyan-300 border border-slate-700 hover:border-cyan-400 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-md transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               title="Detect device GPS position"
             >
-              <Navigation className="w-4 h-4 text-cyan-400" />
+              <Navigation className="w-3.5 h-3.5 text-cyan-400" />
               <span>Detect GPS</span>
             </button>
 
             {/* Satellite Imagery Provider Switcher */}
             <button
               onClick={() => setProviderKey(providerKey === 'google' ? 'esri' : 'google')}
-              className="flex items-center space-x-2.5 bg-slate-900/95 hover:bg-slate-800 text-slate-100 border border-slate-700 hover:border-slate-500 rounded-2xl px-5 py-3.5 text-sm font-bold shadow-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
+              className="flex items-center space-x-1.5 bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 hover:border-slate-500 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-md transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               title="Switch photographic satellite imagery layer"
             >
-              <Layers className="w-4 h-4 text-cyan-400" />
-              <span>{providerKey === 'google' ? 'Google Satellite' : 'Esri Maxar'}</span>
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{providerKey === 'google' ? 'Google Hybrid' : 'Esri Maxar'}</span>
             </button>
           </div>
         </div>
@@ -281,47 +281,47 @@ export const FarmMap: React.FC<FarmMapProps> = ({
 
         {/* Floating Pin Quick Badge */}
         {selectedLocation && (
-          <div className="absolute bottom-5 left-5 z-[1000] bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-2xl px-5 py-3 shadow-2xl flex items-center space-x-3 pointer-events-none">
-            <div className="w-3 h-3 rounded-full bg-cyan-400 animate-pulse" />
-            <span className="text-sm font-mono text-slate-200">
-              <span className="text-slate-400 font-semibold">Active Coordinates:</span>{' '}
+          <div className="absolute bottom-4 left-4 z-[1000] bg-slate-900/90 backdrop-blur-xl border border-slate-700/80 rounded-xl px-3.5 py-1.5 shadow-xl flex items-center space-x-2 pointer-events-none">
+            <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="text-xs font-mono text-slate-300">
+              <span className="text-slate-400">Coords:</span>{' '}
               {selectedLocation.latitude.toFixed(4)}°N, {Math.abs(selectedLocation.longitude).toFixed(4)}°W
             </span>
           </div>
         )}
       </div>
 
-      {/* Prominent, Big, Reactive Field Command Bar */}
+      {/* Field Operations Command Bar (Generously spaced below the map) */}
       {selectedLocation && (
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-6 border border-slate-800 shadow-2xl">
-          <div className="flex items-center space-x-5">
-            <div className="p-4 rounded-2xl bg-cyan-950/90 border border-cyan-500/40 text-cyan-400 shrink-0 shadow-lg shadow-cyan-950/50">
-              <MapPin className="w-8 h-8 stroke-[2.2]" />
+        <div className="mt-6 glass-panel rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border border-slate-800 shadow-xl">
+          <div className="flex items-center space-x-4">
+            <div className="p-3 rounded-xl bg-cyan-950/80 border border-cyan-500/30 text-cyan-400 shrink-0">
+              <MapPin className="w-5 h-5 stroke-[2.2]" />
             </div>
             <div>
-              <div className="flex items-center space-x-3">
-                <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              <div className="flex items-center space-x-2.5">
+                <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                   {selectedLocation.name || 'Selected Field Location'}
                 </h3>
-                <span className="text-xs font-bold uppercase tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-800 px-3 py-1 rounded-full">
-                  Ready to Assess
+                <span className="text-[11px] font-bold uppercase tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-800 px-2.5 py-0.5 rounded-full">
+                  Target Field
                 </span>
               </div>
-              <p className="text-sm text-slate-300 mt-1">
-                Latitude: <span className="font-mono font-bold text-cyan-400">{selectedLocation.latitude.toFixed(4)}°N</span> • 
-                Longitude: <span className="font-mono font-bold text-cyan-400">{selectedLocation.longitude.toFixed(4)}°W</span>
+              <p className="text-xs text-slate-400 mt-0.5 font-mono">
+                Latitude: <span className="text-cyan-400 font-semibold">{selectedLocation.latitude.toFixed(4)}°N</span> • 
+                Longitude: <span className="text-cyan-400 font-semibold">{selectedLocation.longitude.toFixed(4)}°W</span>
               </p>
             </div>
           </div>
 
-          {/* Big Reactive Action Buttons */}
-          <div className="flex flex-wrap items-center gap-4">
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center gap-3">
             {/* Save to Amazon DynamoDB Button */}
             <button
               onClick={() => setSaveModalOpen(true)}
-              className="flex items-center space-x-3 bg-slate-800/90 hover:bg-slate-700 text-white px-7 py-4 rounded-2xl text-base font-bold border border-slate-600 hover:border-cyan-400 shadow-xl hover:shadow-cyan-500/20 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
+              className="flex items-center space-x-2 bg-slate-800/90 hover:bg-slate-700 text-slate-200 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-700 hover:border-cyan-400 shadow-md transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
-              <Save className="w-5 h-5 text-cyan-400" />
+              <Save className="w-4 h-4 text-cyan-400" />
               <span>Save to DynamoDB</span>
             </button>
 
@@ -329,9 +329,9 @@ export const FarmMap: React.FC<FarmMapProps> = ({
             {onAskAlexaForField && (
               <button
                 onClick={() => onAskAlexaForField(selectedLocation)}
-                className="flex items-center space-x-3 bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 px-8 py-4 rounded-2xl text-base font-black shadow-2xl shadow-cyan-500/35 hover:shadow-cyan-400/50 transition-all duration-200 hover:scale-[1.04] active:scale-[0.98] cursor-pointer"
+                className="flex items-center space-x-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-cyan-500/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
-                <Mic className="w-5 h-5 stroke-[2.5]" />
+                <Mic className="w-4 h-4 stroke-[2.5]" />
                 <span>Ask Alexa About This Field</span>
               </button>
             )}
@@ -344,22 +344,22 @@ export const FarmMap: React.FC<FarmMapProps> = ({
         <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveFieldSubmit}
-            className="bg-slate-900 border border-slate-700 rounded-3xl p-8 max-w-lg w-full shadow-2xl text-left space-y-5"
+            className="bg-slate-900 border border-slate-700 rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl text-left space-y-4"
           >
-            <div className="flex items-center space-x-4 mb-2">
-              <div className="p-3 bg-cyan-950 border border-cyan-800 rounded-2xl text-cyan-400">
-                <Save className="w-6 h-6" />
+            <div className="flex items-center space-x-3 mb-1">
+              <div className="p-2.5 bg-cyan-950 border border-cyan-800 rounded-xl text-cyan-400">
+                <Save className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-xl font-bold text-white">Save Field to DynamoDB</h3>
-                <p className="text-sm text-slate-400 mt-0.5">
-                  Permanent cloud storage for coordinates in Amazon AWS.
+                <h3 className="text-base font-bold text-white">Save Field to DynamoDB</h3>
+                <p className="text-xs text-slate-400">
+                  Register permanent coordinates in Amazon AWS.
                 </p>
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-200 mb-2">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase font-mono tracking-wider">
                 Field Name:
               </label>
               <input
@@ -368,18 +368,18 @@ export const FarmMap: React.FC<FarmMapProps> = ({
                 placeholder="e.g. North Dakota Section 12 Corn"
                 value={newFieldName}
                 onChange={(e) => setNewFieldName(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-2xl px-5 py-3.5 text-base text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/30"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-200 mb-2">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase font-mono tracking-wider">
                 Crop Type:
               </label>
               <select
                 value={newFieldCrop}
                 onChange={(e) => setNewFieldCrop(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-2xl px-5 py-3.5 text-base text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/30"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
               >
                 <option value="Corn">Corn (High-precision auto-steer)</option>
                 <option value="Soybeans">Soybeans (Row crop)</option>
@@ -389,22 +389,22 @@ export const FarmMap: React.FC<FarmMapProps> = ({
               </select>
             </div>
 
-            <div className="p-4 bg-slate-950/80 rounded-2xl border border-slate-800 text-sm font-mono text-slate-400 space-y-1">
+            <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 text-xs font-mono text-slate-400 space-y-1">
               <div>Latitude: <span className="text-cyan-400 font-bold">{selectedLocation.latitude.toFixed(6)}°</span></div>
               <div>Longitude: <span className="text-cyan-400 font-bold">{selectedLocation.longitude.toFixed(6)}°</span></div>
             </div>
 
-            <div className="flex justify-end space-x-4 pt-3">
+            <div className="flex justify-end space-x-3 pt-2">
               <button
                 type="button"
                 onClick={() => setSaveModalOpen(false)}
-                className="px-6 py-3 text-sm font-bold text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold px-8 py-3.5 rounded-2xl text-base transition-all shadow-xl shadow-cyan-500/25 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition-all shadow-md shadow-cyan-500/25 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 Register to AWS
               </button>
