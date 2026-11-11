@@ -1,15 +1,22 @@
 /**
  * Speech Recognition and Synthesis Service
- * Uses standard browser Web Speech API (zero external paid APIs!)
+ * Hardened against Chromium Web Speech API duplicate events, echo loops, and queue glitches.
  */
 
+interface SpeechRecognitionAlternative {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultItem {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternative;
+}
+
 interface SpeechRecognitionResultEvent {
+  resultIndex: number;
   results: {
-    [index: number]: {
-      [index: number]: {
-        transcript: string;
-      };
-    };
+    length: number;
+    [index: number]: SpeechRecognitionResultItem;
   };
 }
 
@@ -20,12 +27,14 @@ interface SpeechRecognitionErrorEvent {
 interface SpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives: number;
   lang: string;
   onstart: (() => void) | null;
   onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
   start: () => void;
+  stop: () => void;
   abort: () => void;
 }
 
@@ -38,95 +47,262 @@ declare global {
   }
 }
 
+// Single active instance guards
+let activeRecognition: SpeechRecognitionInstance | null = null;
+let speechGenerationId = 0;
+let activeSpeakTimer: ReturnType<typeof setTimeout> | null = null;
+let activeWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+// Retained reference prevents Chrome GC from prematurely dropping utterance `onend` events
+let activeUtteranceRef: SpeechSynthesisUtterance | null = null;
+
 export function isSpeechSupported(): boolean {
-  return typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+  return (
+    typeof window !== 'undefined' &&
+    ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
+  );
 }
 
 /**
- * Starts listening to microphone and transcribes speech to text
+ * Stops any ongoing voice recognition session immediately.
+ */
+export function stopVoiceRecognition(): void {
+  if (!activeRecognition) return;
+  const rec = activeRecognition;
+  activeRecognition = null;
+  rec.onstart = null;
+  rec.onresult = null;
+  rec.onerror = null;
+  rec.onend = null;
+  try {
+    rec.abort();
+  } catch {
+    // Ignore errors when stopping an already closed session
+  }
+}
+
+/**
+ * Stops any currently speaking or queued Text-to-Speech output cleanly.
+ */
+export function stopSpeaking(): void {
+  speechGenerationId += 1;
+
+  if (activeSpeakTimer) {
+    clearTimeout(activeSpeakTimer);
+    activeSpeakTimer = null;
+  }
+  if (activeWatchdogTimer) {
+    clearTimeout(activeWatchdogTimer);
+    activeWatchdogTimer = null;
+  }
+
+  if (activeUtteranceRef) {
+    activeUtteranceRef.onstart = null;
+    activeUtteranceRef.onend = null;
+    activeUtteranceRef.onerror = null;
+    activeUtteranceRef = null;
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore synthesis cancel errors
+    }
+  }
+}
+
+/**
+ * Starts listening to the microphone with instant interim feedback
+ * and strict single-transcript delivery.
  */
 export function startVoiceRecognition(
-  onTranscript: (text: string) => void,
-  onStateChange: (listening: boolean) => void,
-  onError: (errorMsg: string) => void
+  onFinalTranscript: (text: string) => void,
+  onListeningChange: (listening: boolean) => void,
+  onError: (errorMsg: string) => void,
+  onInterimTranscript?: (text: string) => void
 ): () => void {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   if (!SpeechRecognition) {
-    onError('Speech recognition is not supported in this browser. Try Google Chrome or Microsoft Edge.');
+    onError(
+      'Voice input is not supported in this browser. Please use Google Chrome or Microsoft Edge.'
+    );
     return () => {};
   }
 
+  // Always kill any existing microphone session & speaker audio first to prevent echo loops
+  stopSpeaking();
+  stopVoiceRecognition();
+
   const recognition = new SpeechRecognition();
+  activeRecognition = recognition;
   recognition.continuous = false;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
   recognition.lang = 'en-US';
 
+  let finalized = false;
+  let latestTranscript = '';
+
   recognition.onstart = () => {
-    onStateChange(true);
+    if (activeRecognition !== recognition) return;
+    onListeningChange(true);
   };
 
   recognition.onresult = (event: SpeechRecognitionResultEvent) => {
-    const transcript = event.results[0][0].transcript;
-    onTranscript(transcript);
+    if (activeRecognition !== recognition || finalized) return;
+
+    let combined = '';
+    let isFinalChunk = false;
+
+    for (let i = 0; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      combined += result[0].transcript;
+      if (result.isFinal) {
+        isFinalChunk = true;
+      }
+    }
+
+    const cleaned = combined.trim();
+    if (cleaned) {
+      latestTranscript = cleaned;
+      onInterimTranscript?.(cleaned);
+    }
+
+    if (isFinalChunk && cleaned) {
+      finalized = true;
+      stopVoiceRecognition();
+      onFinalTranscript(cleaned);
+    }
   };
 
   recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-    onStateChange(false);
-    if (event.error !== 'no-speech') {
+    if (activeRecognition !== recognition) return;
+    stopVoiceRecognition();
+    onListeningChange(false);
+
+    if (event.error !== 'no-speech' && event.error !== 'aborted') {
       onError(`Microphone error: ${event.error}`);
     }
   };
 
   recognition.onend = () => {
-    onStateChange(false);
+    if (activeRecognition !== recognition) return;
+    activeRecognition = null;
+
+    // If user finished speaking without Chrome marking final before close, deliver clean latest phrase
+    if (!finalized && latestTranscript) {
+      finalized = true;
+      onFinalTranscript(latestTranscript);
+      return;
+    }
+
+    if (!finalized) {
+      onListeningChange(false);
+    }
   };
 
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (err) {
+    stopVoiceRecognition();
+    onListeningChange(false);
+    onError(err instanceof Error ? err.message : 'Unable to access microphone.');
+  }
 
-  // Return a cleanup cancel function
   return () => {
-    try {
-      recognition.abort();
-    } catch {
-      // Ignore abort errors if recognition already stopped
+    if (activeRecognition === recognition) {
+      stopVoiceRecognition();
     }
   };
 }
 
 /**
- * Speaks out loud using browser Text-to-Speech
+ * Picks the clearest natural English voice, preferring local offline voices to prevent buffering glitches.
  */
-export function speakText(text: string, onStart?: () => void, onEnd?: () => void) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+function selectCleanEnglishVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+
+  return (
+    voices.find(
+      (v) =>
+        v.lang.startsWith('en') &&
+        v.localService &&
+        (v.name.includes('Natural') || v.name.includes('Aria') || v.name.includes('Jenny') || v.name.includes('Zira') || v.name.includes('Samantha'))
+    ) ||
+    voices.find((v) => v.lang.startsWith('en') && v.localService) ||
+    voices.find((v) => v.lang.startsWith('en')) ||
+    null
+  );
+}
+
+/**
+ * Speaks out loud using browser Text-to-Speech without echo, overlap, or stuck playback.
+ */
+export function speakText(text: string, onStart?: () => void, onEnd?: () => void): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
     onEnd?.();
     return;
   }
 
-  // Cancel any active speech
-  window.speechSynthesis.cancel();
+  // Strictly close microphone before speaking so speakers never trigger mic echo
+  stopVoiceRecognition();
+  stopSpeaking();
 
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1.0;
-  utterance.pitch = 1.0;
+  const myGenId = ++speechGenerationId;
 
-  // Try to pick a pleasant natural English voice
-  const voices = window.speechSynthesis.getVoices();
-  const naturalVoice = voices.find(
-    (v) =>
-      (v.name.includes('Natural') || v.name.includes('Google') || v.name.includes('Samantha') || v.name.includes('Zira')) &&
-      v.lang.startsWith('en')
-  );
-  if (naturalVoice) {
-    utterance.voice = naturalVoice;
-  }
+  // Tiny delay lets Chromium/Windows flush canceled speech cleanly without overlap/double triggers
+  activeSpeakTimer = setTimeout(() => {
+    activeSpeakTimer = null;
+    if (myGenId !== speechGenerationId) return;
 
-  if (onStart) utterance.onstart = onStart;
-  if (onEnd) {
-    utterance.onend = onEnd;
-    utterance.onerror = onEnd;
-  }
+    const utterance = new SpeechSynthesisUtterance(text);
+    activeUtteranceRef = utterance;
+    utterance.rate = 1.02;
+    utterance.pitch = 1.0;
 
-  window.speechSynthesis.speak(utterance);
+    const preferredVoice = selectCleanEnglishVoice();
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      if (activeWatchdogTimer) {
+        clearTimeout(activeWatchdogTimer);
+        activeWatchdogTimer = null;
+      }
+      if (myGenId === speechGenerationId) {
+        if (activeUtteranceRef) {
+          activeUtteranceRef.onstart = null;
+          activeUtteranceRef.onend = null;
+          activeUtteranceRef.onerror = null;
+          activeUtteranceRef = null;
+        }
+        onEnd?.();
+      }
+    };
+
+    utterance.onstart = () => {
+      if (myGenId !== speechGenerationId) return;
+      onStart?.();
+    };
+
+    utterance.onend = finishOnce;
+    utterance.onerror = finishOnce;
+
+    // Watchdog in case browser engine skips firing `onend`
+    const estimatedMs = Math.max(10000, text.length * 115);
+    activeWatchdogTimer = setTimeout(finishOnce, estimatedMs);
+
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      finishOnce();
+    }
+  }, 75);
 }
-

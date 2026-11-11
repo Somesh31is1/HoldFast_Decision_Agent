@@ -1,9 +1,14 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { OpeningSplash } from './components/OpeningSplash.js';
 import { AlexaRing, type AlexaState } from './components/AlexaRing.js';
 import { FarmMap } from './components/FarmMap.js';
 import { TelemetryCard, type TelemetryData } from './components/TelemetryCard.js';
-import { startVoiceRecognition, speakText } from './services/speech.js';
+import {
+  startVoiceRecognition,
+  stopVoiceRecognition,
+  speakText,
+  stopSpeaking,
+} from './services/speech.js';
 import { DEFAULT_API_URL, CLOUD_AWS_URL, PRESET_FARMS, type FarmLocation } from './config.js';
 import {
   Sprout,
@@ -171,8 +176,12 @@ async function fetchOrEstimateFieldSafety(
 export function App() {
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [alexaState, setAlexaState] = useState<AlexaState>('idle');
+  const [interimQuery, setInterimQuery] = useState<string>('');
   const [lastQuery, setLastQuery] = useState<string>('');
   const [lastReply, setLastReply] = useState<string>('');
+
+  const requestSeqRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const [selectedLocation, setSelectedLocation] = useState<{
     latitude: number;
@@ -201,6 +210,15 @@ export function App() {
   const [newFieldName, setNewFieldName] = useState<string>('');
   const [newFieldCrop, setNewFieldCrop] = useState<string>('Corn');
   const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  // Cleanup any open mic or speech synthesis on unmount
+  useEffect(() => {
+    return () => {
+      stopVoiceRecognition();
+      stopSpeaking();
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const computeFieldSafety = useCallback(
     async (
@@ -293,8 +311,28 @@ export function App() {
     }
   };
 
-  // Ask Alexa via voice, quick prompt, or Field button — reveals the planting guidance!
+  // Immediately halts active listening, pending requests, or voice playback
+  const handleStopAlexa = useCallback(() => {
+    requestSeqRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    stopVoiceRecognition();
+    stopSpeaking();
+    setInterimQuery('');
+    setAlexaState('idle');
+  }, []);
+
+  // Ask Alexa via voice, quick prompt, or Field button — strictly single-shot, zero echo
   const handleAskAdvisor = async (query: string, scrollToReport = false) => {
+    const reqId = ++requestSeqRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    // Close mic & flush any previous voice before answering so zero echo occurs
+    stopVoiceRecognition();
+    stopSpeaking();
+    setInterimQuery('');
     setLastQuery(query);
     setAlexaState('thinking');
     setDecisionRevealed(true);
@@ -313,6 +351,8 @@ export function App() {
         activeScenario
       ));
 
+    if (reqId !== requestSeqRef.current) return;
+
     let replyText = buildFriendlyAdvice(
       currentData.field,
       currentData.driftInches,
@@ -320,12 +360,14 @@ export function App() {
       currentData.kpIndex
     );
 
-    // Query live AI assistant when in live mode so real queries reach the server
+    // Optional live AI conversational enrichment with a crisp 2.4s timeout so replies stay snappy
     if (activeScenario === 'live') {
+      const timeoutId = setTimeout(() => controller.abort(), 2400);
       try {
         const res = await fetch(apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             query: `${query} (Field location: ${selectedLocation.name || 'Selected field'}, Latitude ${selectedLocation.latitude.toFixed(3)}, Longitude ${selectedLocation.longitude.toFixed(3)})`,
           }),
@@ -338,51 +380,69 @@ export function App() {
           }
         }
       } catch {
-        // Keep clean farmer-friendly reply if request fails
+        // Timeout or aborted: fall back instantly to precomputed live field telemetry advice
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
+
+    if (reqId !== requestSeqRef.current) return;
 
     setLastReply(replyText);
     setAlexaState('speaking');
     speakText(
       replyText,
-      () => setAlexaState('speaking'),
-      () => setAlexaState('idle')
-    );
-  };
-
-  // Microphone toggle
-  const handleToggleVoice = () => {
-    if (alexaState === 'listening') {
-      setAlexaState('idle');
-      return;
-    }
-
-    startVoiceRecognition(
-      (transcript) => {
-        handleAskAdvisor(transcript, true);
+      () => {
+        if (reqId === requestSeqRef.current) setAlexaState('speaking');
       },
-      (listening) => {
-        setAlexaState(listening ? 'listening' : 'idle');
-      },
-      (errorMsg) => {
-        alert(errorMsg);
-        setAlexaState('idle');
+      () => {
+        if (reqId === requestSeqRef.current) setAlexaState('idle');
       }
     );
   };
 
-  // Selecting a new map pin keeps decision tucked away until Alexa is asked
+  // Microphone toggle — cleanly stops if already listening, thinking, or speaking
+  const handleToggleVoice = () => {
+    if (alexaState !== 'idle') {
+      handleStopAlexa();
+      return;
+    }
+
+    setInterimQuery('');
+    startVoiceRecognition(
+      (transcript) => {
+        setInterimQuery('');
+        void handleAskAdvisor(transcript, true);
+      },
+      (listening) => {
+        setAlexaState((prev) => {
+          if (listening) return 'listening';
+          return prev === 'listening' ? 'idle' : prev;
+        });
+      },
+      (errorMsg) => {
+        setInterimQuery('');
+        setAlexaState('idle');
+        alert(errorMsg);
+      },
+      (partial) => {
+        setInterimQuery(partial);
+      }
+    );
+  };
+
+  // Selecting a new map pin cancels old audio & keeps decision tucked away until Alexa is asked
   const handleSelectMapLocation = (loc: {
     latitude: number;
     longitude: number;
     name?: string;
   }) => {
+    handleStopAlexa();
     setSelectedLocation(loc);
     setDecisionRevealed(false);
     setLastReply('');
     setLastQuery('');
-    computeFieldSafety(loc.latitude, loc.longitude, loc.name, activeScenario);
+    void computeFieldSafety(loc.latitude, loc.longitude, loc.name, activeScenario);
   };
 
   // Save Field Submission
@@ -508,9 +568,11 @@ export function App() {
               <AlexaRing
                 state={alexaState}
                 onClick={handleToggleVoice}
+                onStopSpeaking={handleStopAlexa}
+                interimQuery={interimQuery}
                 lastQuery={lastQuery}
                 lastReply={lastReply}
-                onQuickQuery={(q) => handleAskAdvisor(q, true)}
+                onQuickQuery={(q) => void handleAskAdvisor(q, true)}
                 fieldName={selectedLocation.name}
               />
             </div>

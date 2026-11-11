@@ -6,6 +6,8 @@ export type AlexaState = 'idle' | 'listening' | 'thinking' | 'speaking';
 interface AlexaRingProps {
   state: AlexaState;
   onClick: () => void;
+  onStopSpeaking?: () => void;
+  interimQuery?: string;
   lastQuery: string;
   lastReply: string;
   onQuickQuery: (query: string) => void;
@@ -15,11 +17,15 @@ interface AlexaRingProps {
 export const AlexaRing: React.FC<AlexaRingProps> = ({
   state,
   onClick,
+  onStopSpeaking,
+  interimQuery,
   lastQuery,
   lastReply,
   onQuickQuery,
   fieldName,
 }) => {
+  const shownQuery = state === 'listening' && interimQuery ? interimQuery : lastQuery;
+
   return (
     <div className="surface-card rounded-[2rem] p-8 sm:p-10 flex flex-col justify-between h-full min-h-[580px] space-y-8 transition-all duration-300">
       {/* Top Status Strip */}
@@ -35,7 +41,13 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
         </div>
 
         <span className="text-xs font-medium text-emerald-300 bg-emerald-950/70 border border-emerald-500/25 px-3.5 py-1.5 rounded-full">
-          Ready to Listen
+          {state === 'listening'
+            ? 'Mic Live'
+            : state === 'speaking'
+            ? 'Speaking'
+            : state === 'thinking'
+            ? 'Checking'
+            : 'Ready to Listen'}
         </span>
       </div>
 
@@ -55,7 +67,11 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
         <button
           type="button"
           onClick={onClick}
-          aria-label="Tap to speak with Alexa"
+          aria-label={
+            state === 'listening' || state === 'speaking'
+              ? 'Tap to stop voice assistant'
+              : 'Tap to speak with Alexa'
+          }
           className={`group relative w-44 h-44 sm:w-48 sm:h-48 rounded-full flex items-center justify-center cursor-pointer focus:outline-none ${
             state === 'listening'
               ? 'alexa-orb-listening'
@@ -101,23 +117,23 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
                 : 'bg-stone-900/90 border-white/10 text-stone-300'
             }`}
           >
-            {state === 'listening' && 'Listening... Speak now'}
+            {state === 'listening' && 'Listening... Speak now (tap orb to cancel)'}
             {state === 'thinking' && 'Checking sky & field conditions...'}
-            {state === 'speaking' && 'Alexa is speaking...'}
+            {state === 'speaking' && 'Alexa speaking... (tap orb to stop)'}
             {state === 'idle' && 'Tap the microphone to talk'}
           </span>
         </div>
       </div>
 
       {/* Live Conversation Transcript */}
-      {(lastQuery || lastReply) && (
+      {(shownQuery || lastReply) && (
         <div className="space-y-3 text-left">
-          {lastQuery && (
+          {shownQuery && (
             <div className="p-4 rounded-2xl bg-stone-900/80 border border-white/8 text-sm">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 block mb-1">
-                You Asked
+                {state === 'listening' ? 'Hearing Live...' : 'You Asked'}
               </span>
-              <p className="text-stone-100 font-medium">&ldquo;{lastQuery}&rdquo;</p>
+              <p className="text-stone-100 font-medium">&ldquo;{shownQuery}&rdquo;</p>
             </div>
           )}
 
@@ -130,10 +146,10 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
                 {state === 'speaking' && (
                   <button
                     type="button"
-                    onClick={() => window.speechSynthesis?.cancel()}
-                    className="text-[11px] text-stone-400 hover:text-stone-200 flex items-center gap-1 cursor-pointer"
+                    onClick={() => onStopSpeaking?.()}
+                    className="text-xs font-semibold text-stone-300 hover:text-stone-100 bg-stone-900/80 px-2.5 py-1 rounded-lg border border-white/10 flex items-center gap-1 cursor-pointer"
                   >
-                    <VolumeX className="w-3.5 h-3.5" /> Mute
+                    <VolumeX className="w-3.5 h-3.5" /> Stop Voice
                   </button>
                 )}
               </div>
