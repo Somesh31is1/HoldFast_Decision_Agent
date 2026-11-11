@@ -162,8 +162,36 @@ export const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
+async function assessPayload(payload: any) {
+  const field = await resolveFieldOrCoordinates(
+    payload.latitude !== undefined
+      ? { latitude: payload.latitude, longitude: payload.longitude, name: payload.name }
+      : payload.field || 'north-field'
+  );
+  const rawWeather = await fetchSpaceWeather();
+  let effectiveKp = rawWeather.kpIndex;
+  let stormLevel = rawWeather.stormLevel;
+  let description = rawWeather.description;
+
+  if (payload.scenario === 'storm-g2' || payload.simulatedKp === 5.5) {
+    effectiveKp = 5.5;
+    stormLevel = 'G2 (Moderate Storm)';
+    description = 'Moderate geomagnetic storm (Kp 5.5). Ionospheric gradient elevation.';
+  } else if (payload.scenario === 'storm-g4' || payload.simulatedKp === 7.8) {
+    effectiveKp = 7.8;
+    stormLevel = 'G4 (Severe Storm)';
+    description = 'Severe geomagnetic storm (Kp 7.8). Scintillation and carrier cycle slips.';
+  } else if (typeof payload.simulatedKp === 'number') {
+    effectiveKp = payload.simulatedKp;
+  }
+
+  const weather = { ...rawWeather, kpIndex: effectiveKp, stormLevel, description };
+  const assessment = calculateGpsDrift(field, effectiveKp);
+  return { weather, assessment };
+}
+
   // Endpoint A: Health check
-  if (req.method === 'GET' && url.pathname === '/health') {
+  if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ status: 'ok', server: 'holdfast-mcp', port: PORT }));
     return;
@@ -177,6 +205,54 @@ export const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Endpoint C0: Unified root dispatcher matching Lambda POST /
+  if (req.method === 'POST' && url.pathname === '/') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        if (payload.action === 'save-field') {
+          const saved = await saveField(payload);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, field: saved }));
+          return;
+        }
+        if (payload.query) {
+          const advisorResult = await askHoldfastAdvisor(payload.query, payload.context);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(advisorResult));
+          return;
+        }
+        const assessmentResult = await assessPayload(payload);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(assessmentResult));
+      } catch (err: any) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // Endpoint C1: Save farm field
+  if (req.method === 'POST' && url.pathname === '/save-field') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const saved = await saveField(payload);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, field: saved }));
+      } catch (err: any) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
   // Endpoint C: Direct planting check (used by Google Maps Pin Clicks)
   if (req.method === 'POST' && url.pathname === '/check-planting') {
     let body = '';
@@ -184,32 +260,9 @@ export const server = http.createServer(async (req, res) => {
     req.on('end', async () => {
       try {
         const payload = body ? JSON.parse(body) : {};
-        const field = await resolveFieldOrCoordinates(
-          payload.latitude !== undefined
-            ? { latitude: payload.latitude, longitude: payload.longitude, name: payload.name }
-            : payload.field || 'north-field'
-        );
-        const rawWeather = await fetchSpaceWeather();
-        let effectiveKp = rawWeather.kpIndex;
-        let stormLevel = rawWeather.stormLevel;
-        let description = rawWeather.description;
-
-        if (payload.scenario === 'storm-g2' || payload.simulatedKp === 5.5) {
-          effectiveKp = 5.5;
-          stormLevel = 'G2 (Moderate Storm)';
-          description = 'Moderate geomagnetic storm (Kp 5.5). Ionospheric gradient elevation.';
-        } else if (payload.scenario === 'storm-g4' || payload.simulatedKp === 7.8) {
-          effectiveKp = 7.8;
-          stormLevel = 'G4 (Severe Storm)';
-          description = 'Severe geomagnetic storm (Kp 7.8). Scintillation and carrier cycle slips.';
-        } else if (typeof payload.simulatedKp === 'number') {
-          effectiveKp = payload.simulatedKp;
-        }
-
-        const weather = { ...rawWeather, kpIndex: effectiveKp, stormLevel, description };
-        const assessment = calculateGpsDrift(field, effectiveKp);
+        const result = await assessPayload(payload);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ weather, assessment }));
+        res.end(JSON.stringify(result));
       } catch (err: any) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err.message }));
@@ -226,7 +279,7 @@ export const server = http.createServer(async (req, res) => {
       try {
         const payload = body ? JSON.parse(body) : {};
         const query = payload.query || 'Can I plant the North field today?';
-        const advisorResult = await askHoldfastAdvisor(query);
+        const advisorResult = await askHoldfastAdvisor(query, payload.context);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(advisorResult));
       } catch (err: any) {

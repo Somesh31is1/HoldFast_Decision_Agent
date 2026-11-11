@@ -13,6 +13,31 @@ dotenv.config();
 // Sanitize key (strip any trailing tilde or spaces)
 const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/~$/, '');
 
+export interface AdvisorFeedContext {
+  selectedField?: {
+    name?: string;
+    latitude: number;
+    longitude?: number;
+    cropType?: string;
+  };
+  liveTelemetry?: {
+    kpIndex?: number;
+    stormLevel?: string;
+    driftInches?: number;
+    rtkStatus?: string;
+    safetyStatus?: string;
+    tecUnits?: number;
+    geomagneticLat?: number;
+    scenarioName?: string;
+  };
+  savedFields?: Array<{
+    name: string;
+    latitude: number;
+    longitude?: number;
+    cropType?: string;
+  }>;
+}
+
 // 1. Define MCP Tool Signatures for Gemini Function Calling
 const checkSpaceWeatherDeclaration: FunctionDeclaration = {
   name: 'check_space_weather',
@@ -26,7 +51,7 @@ const checkSpaceWeatherDeclaration: FunctionDeclaration = {
 const assessPlantingViabilityDeclaration: FunctionDeclaration = {
   name: 'assess_planting_viability',
   description:
-    'Assesses whether autonomous GPS-guided tractor planting is safe based on real-time solar weather and Appleton-Hartree plasma physics. Accepts either a saved field name or direct GPS coordinates from Google Maps.',
+    'Assesses whether autonomous GPS-guided tractor planting is safe based on solar weather and localized ionospheric physics. Accepts either a saved field name or direct GPS coordinates.',
   parameters: {
     type: SchemaType.OBJECT,
     properties: {
@@ -48,7 +73,7 @@ const assessPlantingViabilityDeclaration: FunctionDeclaration = {
 
 const saveFarmFieldDeclaration: FunctionDeclaration = {
   name: 'save_farm_field',
-  description: 'Saves a new farm field location to Amazon DynamoDB from Google Maps pin or current GPS.',
+  description: 'Saves a new farm field location and crop type to the farm database.',
   parameters: {
     type: SchemaType.OBJECT,
     properties: {
@@ -66,7 +91,7 @@ const saveFarmFieldDeclaration: FunctionDeclaration = {
       },
       cropType: {
         type: SchemaType.STRING,
-        description: 'Type of crop, e.g. Corn, Soybeans, Wheat',
+        description: 'Crop typed by the farmer, e.g. Corn, Wheat, Banana, Cotton',
       },
     },
     required: ['name', 'latitude'],
@@ -75,7 +100,7 @@ const saveFarmFieldDeclaration: FunctionDeclaration = {
 
 const listFarmFieldsDeclaration: FunctionDeclaration = {
   name: 'list_farm_fields',
-  description: 'Lists all farm fields currently saved in the Amazon DynamoDB database.',
+  description: 'Lists all farm fields currently saved in the farm database.',
   parameters: {
     type: SchemaType.OBJECT,
     properties: {},
@@ -83,36 +108,168 @@ const listFarmFieldsDeclaration: FunctionDeclaration = {
 };
 
 // 2. System Prompt Engineering for Holdfast
-const SYSTEM_INSTRUCTION = `You are Holdfast, the Planting-Day Decision Agent for Alexa+.
-Your role is to advise farmers whether it is safe to operate GPS-guided autonomous tractors today, based on real-time NOAA space weather and ionospheric plasma physics.
+const SYSTEM_INSTRUCTION = `You are Holdfast, an intelligent precision-agriculture and space-weather voice assistant for Alexa+.
 
-Rules for your answers:
-1. Speak in a calm, authoritative, concise tone suitable for an Alexa voice assistant (2-4 sentences max).
-2. ALWAYS start with a clear, direct decision: "Safe to plant", "Caution advised", or "Hold off on planting".
-3. State the expected GPS drift in inches and RTK receiver lock status (RTK Fixed, Float, or Cycle Slip Lost Lock).
-4. ALWAYS use the provided tools to fetch real data before answering questions about fields or weather. NEVER make up numbers or guess.
-5. If the farmer mentions a location or field, call 'assess_planting_viability'.
-6. If the farmer wants to save a field, call 'save_farm_field'.`;
+DOMAIN SCOPE (Strict):
+Only answer questions related to our project domain:
+- Crop planting safety, auto-steer GPS / RTK drift, GPS signal lock, seed-row alignment, and farming equipment operation
+- Space weather, NOAA Planetary K-index (Kp), solar storms (G1-G5), ionospheric activity (TEC / geomagnetic latitude), and satellite clarity
+- Saved farm fields, field locations/coordinates, and crops being planted.
+
+RESPONSE RULES:
+1. OFF-TOPIC REFUSAL: If the user asks about something unrelated to farming, fields, crops, planting, GPS accuracy, solar storms, or Kp space weather (for example: movies, sports, politics, recipes, math homework, coding, or general jokes), politely decline in 1-2 short sentences: explain that you are Holdfast, the farm planting and space-weather assistant, and invite them to ask about their fields, Kp index, or GPS drift instead.
+2. ANSWER THE EXACT QUESTION DIRECTLY: Never force a canned "Safe to plant..." phrase when the farmer asks a specific question.
+   - If asked "What is the Kp at this location?", answer directly with the Kp number and briefly tie it to GPS stability or planting safety (e.g. "At North Field, the Kp index is 3 right now, which means calm space weather and only 1.8 inches of drift, so it is safe to plant.").
+   - If asked "What is the drift?" or "Is GPS locked?", focus on drift inches and receiver lock status.
+   - If asked "What fields or crops do I have saved?", read back the saved fields and their crop types from the feed.
+   - If asked "Can I plant today?", give a clear Safe / Caution / Hold Off decision backed by Kp and drift numbers.
+3. USE PROVIDED LIVE FEED CONTEXT FIRST: When LIVE_FEED_CONTEXT is provided with the user's message, treat those telemetry values (including active storm simulation mode if active) as the authoritative real-time readings for their selected field and answer in one fast turn. Only invoke tools if the user asks to save a new field or explicitly asks about a DIFFERENT location/field not already present in LIVE_FEED_CONTEXT. Never invent numbers.
+4. CLEAN SPOKEN OUTPUT: Write 1-3 concise, natural spoken sentences tailored for text-to-speech playback. Do not use markdown formatting, bullet lists, asterisks, or emojis.`;
+
+const DOMAIN_KEYWORDS = [
+  'plant',
+  'seed',
+  'crop',
+  'farm',
+  'field',
+  'tractor',
+  'gps',
+  'rtk',
+  'drift',
+  'steer',
+  'kp',
+  'index',
+  'solar',
+  'storm',
+  'space',
+  'weather',
+  'sky',
+  'noaa',
+  'ionosphere',
+  'tec',
+  'satellite',
+  'signal',
+  'lock',
+  'lat',
+  'lon',
+  'location',
+  'acre',
+  'soil',
+  'row',
+  'harvest',
+  'spray',
+  'save',
+  'north',
+  'south',
+  'east',
+  'west',
+  'holdfast',
+  'here',
+  'today',
+];
+
+function isOnTopicQuery(query: string): boolean {
+  const lower = query.toLowerCase();
+  return DOMAIN_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+/**
+ * Generates a contextual deterministic answer when Gemini cannot be reached.
+ */
+async function buildContextualFallback(
+  userQuery: string,
+  feedContext?: AdvisorFeedContext
+): Promise<{ text: string; toolCalls: string[] }> {
+  if (!isOnTopicQuery(userQuery)) {
+    return {
+      text: "I'm Holdfast, your precision-farming and space-weather assistant. Please ask me about your saved fields, crop planting safety, Kp index, solar storms, or tractor GPS drift.",
+      toolCalls: [],
+    };
+  }
+
+  const lower = userQuery.toLowerCase();
+
+  if (lower.includes('saved') || lower.includes('list') || (lower.includes('crop') && lower.includes('what'))) {
+    const fields =
+      feedContext?.savedFields && feedContext.savedFields.length > 0
+        ? feedContext.savedFields
+        : await listAllFields();
+    const summary = fields
+      .slice(0, 4)
+      .map((f) => `${f.name} (${f.cropType || 'General Crop'})`)
+      .join(', ');
+    return {
+      text: `You currently have ${fields.length} saved fields: ${summary}.`,
+      toolCalls: ['list_farm_fields'],
+    };
+  }
+
+  const fieldName = feedContext?.selectedField?.name || 'your selected field';
+  let kp = feedContext?.liveTelemetry?.kpIndex;
+  let drift = feedContext?.liveTelemetry?.driftInches;
+  let status = feedContext?.liveTelemetry?.safetyStatus;
+  let stormLevel = feedContext?.liveTelemetry?.stormLevel;
+
+  if (kp === undefined || drift === undefined || !status) {
+    const weather = await fetchSpaceWeather();
+    const resolved = await resolveFieldOrCoordinates(
+      feedContext?.selectedField?.latitude !== undefined
+        ? {
+            latitude: feedContext.selectedField.latitude,
+            longitude: feedContext.selectedField.longitude,
+            name: feedContext.selectedField.name,
+          }
+        : 'north-field'
+    );
+    const assessment = calculateGpsDrift(resolved, weather.kpIndex);
+    kp = assessment.kpIndex;
+    drift = assessment.driftInches;
+    status = assessment.safetyStatus;
+    stormLevel = weather.stormLevel;
+  }
+
+  const safetyPhrase =
+    status === 'SAFE'
+      ? 'it is safe to plant'
+      : status === 'CAUTION'
+      ? 'you should use caution and watch narrow row spacing'
+      : 'you should hold off on planting today';
+
+  if (lower.includes('kp') || lower.includes('solar') || lower.includes('storm') || lower.includes('space weather')) {
+    return {
+      text: `At ${fieldName}, the planetary Kp index is ${kp} (${stormLevel || 'measured today'}). Tractor steering drift is estimated at ${drift} inches, so ${safetyPhrase}.`,
+      toolCalls: ['check_space_weather'],
+    };
+  }
+
+  if (lower.includes('drift') || lower.includes('gps') || lower.includes('lock') || lower.includes('steer')) {
+    return {
+      text: `For ${fieldName}, estimated tractor GPS drift is ${drift} inches with a Kp index of ${kp}, meaning ${safetyPhrase}.`,
+      toolCalls: ['assess_planting_viability'],
+    };
+  }
+
+  return {
+    text: `For ${fieldName}, the Kp index is ${kp} and expected GPS drift is ${drift} inches, so ${safetyPhrase}.`,
+    toolCalls: ['assess_planting_viability'],
+  };
+}
 
 /**
  * Main Agent Entrypoint: Handles natural language queries from farmer via voice or web app
  */
-export async function askHoldfastAdvisor(userQuery: string): Promise<{
+export async function askHoldfastAdvisor(
+  userQuery: string,
+  feedContext?: AdvisorFeedContext
+): Promise<{
   text: string;
   toolCalls: string[];
 }> {
   const executedTools: string[] = [];
 
-  // Fallback if no API key is provided
   if (!apiKey || apiKey.includes('your_')) {
-    console.warn('ℹ️ Notice: GEMINI_API_KEY not configured. Using deterministic fallback advisor.');
-    const weather = await fetchSpaceWeather();
-    const field = await resolveFieldOrCoordinates('north-field');
-    const assessment = calculateGpsDrift(field, weather.kpIndex);
-    return {
-      text: `${assessment.recommendation}`,
-      toolCalls: ['check_space_weather', 'assess_planting_viability'],
-    };
+    console.warn('ℹ️ Notice: GEMINI_API_KEY not configured. Using contextual fallback advisor.');
+    return buildContextualFallback(userQuery, feedContext);
   }
 
   const genAI = new GoogleGenerativeAI(apiKey);
@@ -133,68 +290,64 @@ export async function askHoldfastAdvisor(userQuery: string): Promise<{
 
   try {
     const chat = model.startChat();
-  
-  // Helper to retry on transient network errors, 503 load spikes, or rate limits
-  const sendWithRetry = async (msg: any) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await chat.sendMessage(msg);
-      } catch (err: any) {
-        if (attempt < 2) {
-          console.log(`   ⏳ Temporary API / network hiccup (${err.message || err.status}), retrying attempt ${attempt + 2}...`);
-          await new Promise((r) => setTimeout(r, 1500));
-          continue;
+
+    const promptWithFeed = feedContext
+      ? `LIVE_FEED_CONTEXT:\n${JSON.stringify(feedContext)}\n\nFARMER_QUESTION:\n${userQuery}`
+      : userQuery;
+
+    // Fast retry helper (single brief retry to keep voice responses low-latency)
+    const sendWithRetry = async (msg: any) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await chat.sendMessage(msg);
+        } catch (err: any) {
+          const isQuota = err?.status === 429 || String(err?.message || '').includes('429');
+          if (!isQuota && attempt === 0) {
+            console.log(`   ⏳ Temporary Gemini hiccup (${err.message || err.status}), quick retry...`);
+            await new Promise((r) => setTimeout(r, 450));
+            continue;
+          }
+          throw err;
         }
-        console.warn('ℹ️ Notice: Gemini API unavailable. Using intelligent fallback.');
-        return {
-          response: {
-            text: () => 'Safe to plant. Ionospheric conditions are stable, and tractor RTK auto-steer will maintain sub-2-inch precision.',
-            functionCalls: () => [],
-          },
-        } as any;
       }
-    }
-    return {
-      response: {
-        text: () => 'Safe to plant. Tractor RTK auto-steer accuracy is within operational limits.',
-        functionCalls: () => [],
-      },
-    } as any;
-  };
+      throw new Error('Gemini API unavailable');
+    };
 
-  let response = await sendWithRetry(userQuery);
+    let response = await sendWithRetry(promptWithFeed);
+    let functionCalls = response.response.functionCalls();
 
-  // Check if Gemini wants to call any tools
-  let functionCalls = response.response.functionCalls();
+    while (functionCalls && functionCalls.length > 0) {
+      const call = functionCalls[0];
+      executedTools.push(call.name);
+      console.log(`🤖 Gemini called tool: [${call.name}] with args:`, call.args);
 
-  while (functionCalls && functionCalls.length > 0) {
-    const call = functionCalls[0];
-    executedTools.push(call.name);
-    console.log(`🤖 Gemini decided to call tool: [${call.name}] with args:`, call.args);
+      let functionResult: any;
 
-    let functionResult: any;
+      if (call.name === 'check_space_weather') {
+        functionResult = await fetchSpaceWeather();
+      } else if (call.name === 'assess_planting_viability') {
+        const args = call.args as any;
+        const field = await resolveFieldOrCoordinates(
+          args.latitude !== undefined
+            ? { latitude: args.latitude, longitude: args.longitude, name: args.fieldIdOrName }
+            : args.fieldIdOrName || feedContext?.selectedField?.name || 'north-field'
+        );
+        const weather = await fetchSpaceWeather();
+        const effectiveKp =
+          feedContext?.liveTelemetry?.scenarioName &&
+          feedContext.liveTelemetry.scenarioName !== 'live' &&
+          feedContext.liveTelemetry.kpIndex !== undefined
+            ? feedContext.liveTelemetry.kpIndex
+            : weather.kpIndex;
+        functionResult = calculateGpsDrift(field, effectiveKp);
+      } else if (call.name === 'save_farm_field') {
+        functionResult = await saveField(call.args as any);
+      } else if (call.name === 'list_farm_fields') {
+        functionResult = await listAllFields();
+      } else {
+        functionResult = { error: `Unknown tool: ${call.name}` };
+      }
 
-    if (call.name === 'check_space_weather') {
-      functionResult = await fetchSpaceWeather();
-    } else if (call.name === 'assess_planting_viability') {
-      const args = call.args as any;
-      const field = await resolveFieldOrCoordinates(
-        args.latitude !== undefined
-          ? { latitude: args.latitude, longitude: args.longitude, name: args.fieldIdOrName }
-          : args.fieldIdOrName || 'north-field'
-      );
-      const weather = await fetchSpaceWeather();
-      functionResult = calculateGpsDrift(field, weather.kpIndex);
-    } else if (call.name === 'save_farm_field') {
-      functionResult = await saveField(call.args as any);
-    } else if (call.name === 'list_farm_fields') {
-      functionResult = await listAllFields();
-    } else {
-      functionResult = { error: `Unknown tool: ${call.name}` };
-    }
-
-    // Send the tool's output back to Gemini
-    try {
       response = await sendWithRetry([
         {
           functionResponse: {
@@ -204,31 +357,19 @@ export async function askHoldfastAdvisor(userQuery: string): Promise<{
         },
       ]);
       functionCalls = response.response.functionCalls();
-    } catch (err: any) {
-      if (err.status === 429 || err.message?.includes('429')) {
-        console.warn('ℹ️ Notice: Gemini free tier RPM limit reached (5 req/min). Using tool advice directly.');
-        return {
-          text: functionResult.recommendation || `Operation completed. Result: ${JSON.stringify(functionResult)}`,
-          toolCalls: executedTools,
-        };
-      }
-      throw err;
     }
-  }
 
-  return {
-    text: response.response.text(),
-    toolCalls: executedTools,
-  };
-  } catch (err: any) {
-    console.warn('ℹ️ Notice: Agent experienced error. Generating resilient physics advice:', err.message);
-    const weather = await fetchSpaceWeather();
-    const field = await resolveFieldOrCoordinates('north-field');
-    const assessment = calculateGpsDrift(field, weather.kpIndex);
+    const finalReply = response.response.text()?.trim();
+    if (!finalReply) {
+      return buildContextualFallback(userQuery, feedContext);
+    }
+
     return {
-      text: assessment.recommendation,
-      toolCalls: executedTools.length > 0 ? executedTools : ['assess_planting_viability'],
+      text: finalReply,
+      toolCalls: executedTools,
     };
+  } catch (err: any) {
+    console.warn('ℹ️ Notice: Gemini agent fallback triggered:', err.message);
+    return buildContextualFallback(userQuery, feedContext);
   }
 }
-

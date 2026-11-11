@@ -30,6 +30,7 @@ interface SpeechRecognitionInstance {
   maxAlternatives: number;
   lang: string;
   onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
   onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
@@ -49,6 +50,7 @@ declare global {
 
 // Single active instance guards
 let activeRecognition: SpeechRecognitionInstance | null = null;
+let silenceCommitTimer: ReturnType<typeof setTimeout> | null = null;
 let speechGenerationId = 0;
 let activeSpeakTimer: ReturnType<typeof setTimeout> | null = null;
 let activeWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -66,10 +68,16 @@ export function isSpeechSupported(): boolean {
  * Stops any ongoing voice recognition session immediately.
  */
 export function stopVoiceRecognition(): void {
+  if (silenceCommitTimer) {
+    clearTimeout(silenceCommitTimer);
+    silenceCommitTimer = null;
+  }
+
   if (!activeRecognition) return;
   const rec = activeRecognition;
   activeRecognition = null;
   rec.onstart = null;
+  rec.onaudiostart = null;
   rec.onresult = null;
   rec.onerror = null;
   rec.onend = null;
@@ -119,7 +127,8 @@ export function startVoiceRecognition(
   onFinalTranscript: (text: string) => void,
   onListeningChange: (listening: boolean) => void,
   onError: (errorMsg: string) => void,
-  onInterimTranscript?: (text: string) => void
+  onInterimTranscript?: (text: string) => void,
+  onAudioReady?: () => void
 ): () => void {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -144,9 +153,23 @@ export function startVoiceRecognition(
   let finalized = false;
   let latestTranscript = '';
 
+  const commitTranscript = (text: string) => {
+    if (finalized) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    finalized = true;
+    stopVoiceRecognition();
+    onFinalTranscript(trimmed);
+  };
+
   recognition.onstart = () => {
     if (activeRecognition !== recognition) return;
     onListeningChange(true);
+  };
+
+  recognition.onaudiostart = () => {
+    if (activeRecognition !== recognition) return;
+    onAudioReady?.();
   };
 
   recognition.onresult = (event: SpeechRecognitionResultEvent) => {
@@ -165,14 +188,23 @@ export function startVoiceRecognition(
 
     const cleaned = combined.trim();
     if (cleaned) {
+      const changed = cleaned !== latestTranscript;
       latestTranscript = cleaned;
       onInterimTranscript?.(cleaned);
+
+      // Reset fast 650ms pause auto-commit so we don't wait 2+ seconds for Chrome's cloud VAD
+      if (changed && !isFinalChunk && cleaned.length >= 3) {
+        if (silenceCommitTimer) clearTimeout(silenceCommitTimer);
+        silenceCommitTimer = setTimeout(() => {
+          if (activeRecognition === recognition && !finalized && latestTranscript) {
+            commitTranscript(latestTranscript);
+          }
+        }, 650);
+      }
     }
 
     if (isFinalChunk && cleaned) {
-      finalized = true;
-      stopVoiceRecognition();
-      onFinalTranscript(cleaned);
+      commitTranscript(cleaned);
     }
   };
 
@@ -188,12 +220,14 @@ export function startVoiceRecognition(
 
   recognition.onend = () => {
     if (activeRecognition !== recognition) return;
+    if (silenceCommitTimer) {
+      clearTimeout(silenceCommitTimer);
+      silenceCommitTimer = null;
+    }
     activeRecognition = null;
 
-    // If user finished speaking without Chrome marking final before close, deliver clean latest phrase
     if (!finalized && latestTranscript) {
-      finalized = true;
-      onFinalTranscript(latestTranscript);
+      commitTranscript(latestTranscript);
       return;
     }
 

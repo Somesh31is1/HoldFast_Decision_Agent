@@ -34,6 +34,7 @@ interface TelemetryCardProps {
   decisionRevealed: boolean;
   onAskAlexa: (query: string) => void;
   fieldName?: string;
+  alexaReply?: string;
 }
 
 function getFriendlyGpsLock(rtkStatus?: string): {
@@ -101,6 +102,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   decisionRevealed,
   onAskAlexa,
   fieldName,
+  alexaReply,
 }) => {
   if (loading && decisionRevealed) {
     return (
@@ -399,7 +401,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <Mic className="w-4 h-4" /> Alexa&apos;s Advice for Your Tractor
           </span>
           <p className="text-base sm:text-lg text-stone-100 leading-relaxed font-normal">
-            &ldquo;{cleanSummary}&rdquo;
+            &ldquo;{alexaReply || cleanSummary}&rdquo;
           </p>
         </div>
       </div>

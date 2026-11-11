@@ -44,6 +44,57 @@ function buildFriendlyAdvice(
   return `Hold off on planting ${fieldName} right now. A severe solar storm${kpText} is disrupting GPS signals and causing up to ${driftInches} inches of steering drift.`;
 }
 
+const DOMAIN_TOPICS = [
+  'plant', 'seed', 'crop', 'farm', 'field', 'tractor', 'gps', 'rtk', 'drift',
+  'steer', 'kp', 'index', 'solar', 'storm', 'space', 'weather', 'sky', 'noaa',
+  'ionosphere', 'tec', 'satellite', 'signal', 'lock', 'lat', 'lon', 'location',
+  'acre', 'soil', 'row', 'harvest', 'spray', 'save', 'north', 'south', 'east',
+  'west', 'here', 'today', 'holdfast',
+];
+
+function buildTopicFallbackReply(
+  query: string,
+  currentData: TelemetryData,
+  savedFields: FarmLocation[]
+): string {
+  const lower = query.toLowerCase();
+  const related = DOMAIN_TOPICS.some((t) => lower.includes(t));
+
+  if (!related) {
+    return "I'm Holdfast, your planting and space-weather farm assistant. Ask me about your fields, crops, Kp solar index, or tractor GPS accuracy.";
+  }
+
+  if (lower.includes('saved') || lower.includes('list') || (lower.includes('crop') && lower.includes('what'))) {
+    const names = savedFields
+      .slice(0, 4)
+      .map((f) => `${f.name} (${f.cropType})`)
+      .join(', ');
+    return `You have ${savedFields.length} saved fields: ${names}.`;
+  }
+
+  const safetyPhrase =
+    currentData.safetyStatus === 'SAFE'
+      ? 'it is safe to plant'
+      : currentData.safetyStatus === 'CAUTION'
+      ? 'use caution and monitor tight rows'
+      : 'hold off on planting today';
+
+  if (lower.includes('kp') || lower.includes('solar') || lower.includes('storm') || lower.includes('space weather')) {
+    return `At ${currentData.field}, the Kp index is ${currentData.kpIndex} (${currentData.stormLevel}). Steering drift is ${currentData.driftInches} inches, so ${safetyPhrase}.`;
+  }
+
+  if (lower.includes('drift') || lower.includes('gps') || lower.includes('lock') || lower.includes('steer')) {
+    return `At ${currentData.field}, tractor GPS drift is estimated at ${currentData.driftInches} inches with Kp at ${currentData.kpIndex}, so ${safetyPhrase}.`;
+  }
+
+  return buildFriendlyAdvice(
+    currentData.field,
+    currentData.driftInches,
+    currentData.safetyStatus,
+    currentData.kpIndex
+  );
+}
+
 // Pure async assessment computation (calls cloud API with automatic offline estimator fallback)
 async function fetchOrEstimateFieldSafety(
   apiUrl: string,
@@ -176,6 +227,7 @@ async function fetchOrEstimateFieldSafety(
 export function App() {
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [alexaState, setAlexaState] = useState<AlexaState>('idle');
+  const [micReady, setMicReady] = useState<boolean>(false);
   const [interimQuery, setInterimQuery] = useState<string>('');
   const [lastQuery, setLastQuery] = useState<string>('');
   const [lastReply, setLastReply] = useState<string>('');
@@ -208,7 +260,7 @@ export function App() {
   // Save Field Modal State
   const [saveModalOpen, setSaveModalOpen] = useState<boolean>(false);
   const [newFieldName, setNewFieldName] = useState<string>('');
-  const [newFieldCrop, setNewFieldCrop] = useState<string>('Corn');
+  const [newFieldCrop, setNewFieldCrop] = useState<string>('');
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
   // Cleanup any open mic or speech synthesis on unmount
@@ -318,11 +370,12 @@ export function App() {
     abortControllerRef.current = null;
     stopVoiceRecognition();
     stopSpeaking();
+    setMicReady(false);
     setInterimQuery('');
     setAlexaState('idle');
   }, []);
 
-  // Ask Alexa via voice, quick prompt, or Field button — strictly single-shot, zero echo
+  // Ask Alexa via voice, quick prompt, or Field button — sends live feed context to Gemini cleanly
   const handleAskAdvisor = async (query: string, scrollToReport = false) => {
     const reqId = ++requestSeqRef.current;
     abortControllerRef.current?.abort();
@@ -332,6 +385,7 @@ export function App() {
     // Close mic & flush any previous voice before answering so zero echo occurs
     stopVoiceRecognition();
     stopSpeaking();
+    setMicReady(false);
     setInterimQuery('');
     setLastQuery(query);
     setAlexaState('thinking');
@@ -353,37 +407,48 @@ export function App() {
 
     if (reqId !== requestSeqRef.current) return;
 
-    let replyText = buildFriendlyAdvice(
-      currentData.field,
-      currentData.driftInches,
-      currentData.safetyStatus,
-      currentData.kpIndex
-    );
+    let replyText = buildTopicFallbackReply(query, currentData, farmFields);
 
-    // Optional live AI conversational enrichment with a crisp 2.4s timeout so replies stay snappy
-    if (activeScenario === 'live') {
-      const timeoutId = setTimeout(() => controller.abort(), 2400);
-      try {
-        const res = await fetch(apiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            query: `${query} (Field location: ${selectedLocation.name || 'Selected field'}, Latitude ${selectedLocation.latitude.toFixed(3)}, Longitude ${selectedLocation.longitude.toFixed(3)})`,
-          }),
-        });
+    const timeoutId = setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          query,
+          context: {
+            selectedField: {
+              name: selectedLocation.name || currentData.field,
+              latitude: selectedLocation.latitude,
+              longitude: selectedLocation.longitude,
+            },
+            liveTelemetry: {
+              kpIndex: currentData.kpIndex,
+              stormLevel: currentData.stormLevel,
+              driftInches: currentData.driftInches,
+              rtkStatus: currentData.rtkStatus,
+              safetyStatus: currentData.safetyStatus,
+              tecUnits: currentData.tecUnits,
+              geomagneticLat: currentData.geomagneticLat,
+              scenarioName: activeScenario,
+            },
+            savedFields: farmFields,
+          },
+        }),
+      });
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.text && !data.text.includes('TECU') && !data.text.includes('Appleton')) {
-            replyText = data.text;
-          }
+      if (res.ok) {
+        const data = await res.json();
+        const geminiText = typeof data.text === 'string' ? data.text.trim() : '';
+        if (geminiText) {
+          replyText = geminiText;
         }
-      } catch {
-        // Timeout or aborted: fall back instantly to precomputed live field telemetry advice
-      } finally {
-        clearTimeout(timeoutId);
       }
+    } catch {
+      // Timeout or network offline: fall back to topic-aware local reply
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (reqId !== requestSeqRef.current) return;
@@ -401,32 +466,51 @@ export function App() {
     );
   };
 
-  // Microphone toggle — cleanly stops if already listening, thinking, or speaking
+  // Microphone toggle — tapping while words are already captured submits immediately; otherwise cancels/stops
   const handleToggleVoice = () => {
+    if (alexaState === 'listening') {
+      const captured = interimQuery.trim();
+      if (captured) {
+        setMicReady(false);
+        setInterimQuery('');
+        void handleAskAdvisor(captured, true);
+        return;
+      }
+      handleStopAlexa();
+      return;
+    }
+
     if (alexaState !== 'idle') {
       handleStopAlexa();
       return;
     }
 
+    setMicReady(false);
     setInterimQuery('');
     startVoiceRecognition(
       (transcript) => {
+        setMicReady(false);
         setInterimQuery('');
         void handleAskAdvisor(transcript, true);
       },
       (listening) => {
+        if (!listening) setMicReady(false);
         setAlexaState((prev) => {
           if (listening) return 'listening';
           return prev === 'listening' ? 'idle' : prev;
         });
       },
       (errorMsg) => {
+        setMicReady(false);
         setInterimQuery('');
         setAlexaState('idle');
         alert(errorMsg);
       },
       (partial) => {
         setInterimQuery(partial);
+      },
+      () => {
+        setMicReady(true);
       }
     );
   };
@@ -451,12 +535,13 @@ export function App() {
     if (!newFieldName.trim()) return;
 
     const cleanName = newFieldName.trim();
+    const cleanCrop = newFieldCrop.trim() || 'General Crop';
     const newFarm: FarmLocation = {
       fieldId: `field-${Date.now()}`,
       name: cleanName,
       latitude: selectedLocation.latitude,
       longitude: selectedLocation.longitude,
-      cropType: newFieldCrop,
+      cropType: cleanCrop,
     };
 
     try {
@@ -468,7 +553,7 @@ export function App() {
           name: cleanName,
           latitude: selectedLocation.latitude,
           longitude: selectedLocation.longitude,
-          cropType: newFieldCrop,
+          cropType: cleanCrop,
         }),
       });
     } catch {
@@ -479,7 +564,8 @@ export function App() {
     setSelectedLocation((prev) => ({ ...prev, name: cleanName }));
     setSaveModalOpen(false);
     setNewFieldName('');
-    setSavedToast(`"${cleanName}" has been added to your Saved Fields below.`);
+    setNewFieldCrop('');
+    setSavedToast(`"${cleanName}" (${cleanCrop}) has been added to your Saved Fields below.`);
     setTimeout(() => setSavedToast(null), 4500);
   };
 
@@ -569,6 +655,7 @@ export function App() {
                 state={alexaState}
                 onClick={handleToggleVoice}
                 onStopSpeaking={handleStopAlexa}
+                micReady={micReady}
                 interimQuery={interimQuery}
                 lastQuery={lastQuery}
                 lastReply={lastReply}
@@ -661,6 +748,7 @@ export function App() {
             decisionRevealed={decisionRevealed}
             onAskAlexa={(q) => handleAskAdvisor(q, false)}
             fieldName={selectedLocation.name}
+            alexaReply={lastReply}
           />
         </section>
 
@@ -1025,19 +1113,16 @@ export function App() {
 
               <div>
                 <label className="block text-sm font-semibold text-stone-200 mb-2">
-                  Crop Being Planted
+                  Crop Type
                 </label>
-                <select
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Wheat, Banana, Soybean, Cotton..."
                   value={newFieldCrop}
                   onChange={(e) => setNewFieldCrop(e.target.value)}
-                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3.5 text-sm text-stone-100 focus:outline-none focus:border-emerald-400 transition-colors"
-                >
-                  <option value="Corn">Corn</option>
-                  <option value="Soybeans">Soybeans</option>
-                  <option value="Wheat">Spring Wheat</option>
-                  <option value="Cotton">Cotton</option>
-                  <option value="Sugar Beets">Sugar Beets</option>
-                </select>
+                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3.5 text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-emerald-400 transition-colors"
+                />
               </div>
             </div>
 

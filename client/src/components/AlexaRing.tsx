@@ -7,6 +7,7 @@ interface AlexaRingProps {
   state: AlexaState;
   onClick: () => void;
   onStopSpeaking?: () => void;
+  micReady?: boolean;
   interimQuery?: string;
   lastQuery: string;
   lastReply: string;
@@ -18,6 +19,7 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
   state,
   onClick,
   onStopSpeaking,
+  micReady = false,
   interimQuery,
   lastQuery,
   lastReply,
@@ -117,8 +119,13 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
                 : 'bg-stone-900/90 border-white/10 text-stone-300'
             }`}
           >
-            {state === 'listening' && 'Listening... Speak now (tap orb to cancel)'}
-            {state === 'thinking' && 'Checking sky & field conditions...'}
+            {state === 'listening' &&
+              (interimQuery
+                ? 'Hearing you — pause briefly or tap orb to send'
+                : micReady
+                ? 'Mic live — speak your question now'
+                : 'Opening microphone...')}
+            {state === 'thinking' && 'Asking Gemini with live field data...'}
             {state === 'speaking' && 'Alexa speaking... (tap orb to stop)'}
             {state === 'idle' && 'Tap the microphone to talk'}
           </span>
@@ -167,11 +174,11 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
         </span>
         <div className="flex flex-col gap-2.5">
           {[
+            'What is the Kp at this location?',
             fieldName
               ? `Can I plant ${fieldName} today?`
               : 'Can I plant my field today?',
-            'How accurate is tractor GPS right now?',
-            'Check my current GPS location',
+            'What is the expected tractor drift right now?',
           ].map((prompt, i) => (
             <button
               key={i}
