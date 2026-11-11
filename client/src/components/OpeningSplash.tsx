@@ -58,3 +58,4 @@ export const OpeningSplash: React.FC<OpeningSplashProps> = ({ onComplete }) => {
     </div>
   );
 };
+

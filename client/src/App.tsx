@@ -15,21 +15,28 @@ import {
   AlertOctagon,
   Check,
   X,
+  Cloud,
+  ShieldCheck,
+  AlertTriangle,
+  ShieldAlert,
+  Navigation,
 } from 'lucide-react';
 
 // Builds a natural, friendly spoken sentence for a farmer
 function buildFriendlyAdvice(
   fieldName: string,
   driftInches: number,
-  safetyStatus: 'SAFE' | 'CAUTION' | 'CRITICAL'
+  safetyStatus: 'SAFE' | 'CAUTION' | 'CRITICAL',
+  kpIndex?: number
 ): string {
+  const kpText = kpIndex !== undefined ? ` (Kp ${kpIndex})` : '';
   if (safetyStatus === 'SAFE') {
-    return `Safe to plant ${fieldName}. Today's sky is calm and tractor GPS steering is locked in with only ${driftInches} inches of drift.`;
+    return `Safe to plant ${fieldName}. Today's sky is calm${kpText} and tractor GPS steering is locked in with only ${driftInches} inches of drift.`;
   }
   if (safetyStatus === 'CAUTION') {
-    return `Caution advised for ${fieldName}. A moderate solar storm is causing around ${driftInches} inches of steering drift, so keep an eye on narrow seed rows.`;
+    return `Caution advised for ${fieldName}. A moderate solar storm${kpText} is causing around ${driftInches} inches of steering drift, so keep an eye on narrow seed rows.`;
   }
-  return `Hold off on planting ${fieldName} right now. A severe solar storm is disrupting GPS signals and causing up to ${driftInches} inches of steering drift.`;
+  return `Hold off on planting ${fieldName} right now. A severe solar storm${kpText} is disrupting GPS signals and causing up to ${driftInches} inches of steering drift.`;
 }
 
 // Pure async assessment computation (calls cloud API with automatic offline estimator fallback)
@@ -76,7 +83,8 @@ async function fetchOrEstimateFieldSafety(
       recommendation: buildFriendlyAdvice(
         assessment.fieldName,
         assessment.driftInches,
-        assessment.safetyStatus
+        assessment.safetyStatus,
+        weather.kpIndex
       ),
       scenarioName: scenario,
     };
@@ -152,7 +160,7 @@ async function fetchOrEstimateFieldSafety(
       rtkStatus,
       driftInches,
       safetyStatus,
-      recommendation: buildFriendlyAdvice(displayFieldName, driftInches, safetyStatus),
+      recommendation: buildFriendlyAdvice(displayFieldName, driftInches, safetyStatus, effectiveKp),
       scenarioName: scenario,
     };
 
@@ -278,7 +286,8 @@ export function App() {
       const spoken = buildFriendlyAdvice(
         updated.field,
         updated.driftInches,
-        updated.safetyStatus
+        updated.safetyStatus,
+        updated.kpIndex
       );
       setLastReply(spoken);
     }
@@ -307,7 +316,8 @@ export function App() {
     let replyText = buildFriendlyAdvice(
       currentData.field,
       currentData.driftInches,
-      currentData.safetyStatus
+      currentData.safetyStatus,
+      currentData.kpIndex
     );
 
     // Query live AI assistant when in live mode so real queries reach the server
@@ -418,9 +428,9 @@ export function App() {
       {/* Opening Splash Screen */}
       {showSplash && <OpeningSplash onComplete={() => setShowSplash(false)} />}
 
-      {/* Clean Minimal Navigation Header */}
-      <header className="sticky top-0 z-50 border-b border-white/8 bg-[#0B0C0B]/85 backdrop-blur-2xl px-6 sm:px-10 lg:px-16 py-4">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+      {/* Centered Symmetric Navigation Header */}
+      <header className="sticky top-0 z-50 border-b border-white/8 bg-[#0B0C0B]/88 backdrop-blur-2xl">
+        <div className="w-full max-w-[1360px] mx-auto px-6 sm:px-12 lg:px-16 py-5 flex flex-wrap items-center justify-between gap-6">
           {/* Brand Logo */}
           <a href="#top" className="flex items-center gap-3.5 group">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center shadow-lg shadow-emerald-950/70 transition-transform duration-300 group-hover:scale-105">
@@ -437,7 +447,7 @@ export function App() {
           </a>
 
           {/* Smooth Scroll Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-stone-300">
+          <nav className="hidden lg:flex items-center gap-8 text-sm font-medium text-stone-300">
             <a href="#top" className="hover:text-emerald-400 transition-colors">
               Voice &amp; Map
             </a>
@@ -447,47 +457,53 @@ export function App() {
             <a href="#storm-simulator" className="hover:text-emerald-400 transition-colors">
               Storm Test
             </a>
+            <a href="#how-it-works" className="hover:text-emerald-400 transition-colors">
+              Field Guide
+            </a>
             <a href="#saved-fields" className="hover:text-emerald-400 transition-colors">
               Saved Fields
             </a>
           </nav>
 
-          {/* Simple Human Connection Pill */}
-          <div className="flex items-center gap-2.5 bg-stone-900/90 border border-white/10 px-4 py-2 rounded-full text-xs font-medium text-stone-300">
+          {/* AWS Lambda Connection Status Pill */}
+          <div className="flex items-center gap-2.5 bg-stone-900/95 border border-white/10 px-4 py-2 rounded-full text-xs font-medium text-stone-200 shadow-sm">
+            <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-stone-400">AWS Lambda:</span>
             <span
               className={`w-2 h-2 rounded-full ${
                 liveConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
               }`}
             />
-            <span>{liveConnected ? 'Live Satellites Active' : 'Offline Mode'}</span>
+            <span className={liveConnected ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+              {liveConnected ? 'Connected' : 'Offline Mode'}
+            </span>
           </div>
         </div>
       </header>
 
-      {/* Main Generously Spaced Scrollable Container (3-4 Screen Heights) */}
+      {/* Main Centered Container (Equal Left & Right Spacing, 10-15 Smooth Scrolls) */}
       <main
         id="top"
-        className={`flex-1 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 transition-opacity duration-700 ${
+        className={`flex-1 w-full max-w-[1360px] mx-auto px-6 sm:px-12 lg:px-16 transition-opacity duration-700 ${
           showSplash ? 'opacity-0' : 'opacity-100 animate-page-reveal'
         }`}
       >
         {/* ============================================================ */}
-        {/* SCREEN 1: MAIN WORKSPACE (LEFT: ALEXA MIC | RIGHT: MAP)      */}
+        {/* STAGE 1: MAIN HERO (LEFT: ALEXA MIC | RIGHT: SATELLITE MAP)  */}
         {/* ============================================================ */}
-        <section className="pt-10 sm:pt-14 pb-24 space-y-10 min-h-[88vh] flex flex-col justify-center">
-          {/* Clean Intro Heading */}
-          <div className="space-y-2 max-w-2xl">
+        <section className="pt-14 sm:pt-20 pb-36 space-y-12 min-h-[88vh] flex flex-col justify-center">
+          {/* Clean Centered Intro Heading */}
+          <div className="space-y-3 max-w-2xl">
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
               Check your field before you plant.
             </h1>
-            <p className="text-base text-stone-400 leading-relaxed">
+            <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
               Tap your field on the satellite map, then ask Alexa if tractor GPS steering will hold straight lines today.
             </p>
           </div>
 
-          {/* 50 / 50 Split: Left Alexa Microphone | Right Satellite Map */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            {/* LEFT HALF: Alexa Microphone Console */}
+          {/* 50 / 50 Equal Split: Left Alexa Microphone | Right Satellite Map */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-6">
               <AlexaRing
                 state={alexaState}
@@ -499,7 +515,6 @@ export function App() {
               />
             </div>
 
-            {/* RIGHT HALF: Real Satellite Field Map */}
             <div className="lg:col-span-6">
               <FarmMap
                 onSelectLocation={handleSelectMapLocation}
@@ -508,28 +523,28 @@ export function App() {
             </div>
           </div>
 
-          {/* Spacious Field Selection Strip & Big Smooth Action Buttons */}
-          <div className="surface-card rounded-[2rem] p-6 sm:p-8 flex flex-wrap items-center justify-between gap-6">
-            <div className="flex items-center gap-4">
-              <div className="p-3.5 rounded-2xl bg-emerald-950/90 border border-emerald-500/30 text-emerald-400 shrink-0">
+          {/* Spacious Field Selection Strip */}
+          <div className="surface-card rounded-[2rem] p-8 sm:p-10 flex flex-wrap items-center justify-between gap-8 mt-4">
+            <div className="flex items-center gap-5">
+              <div className="p-4 rounded-2xl bg-emerald-950/90 border border-emerald-500/30 text-emerald-400 shrink-0">
                 <MapPin className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="font-display text-lg sm:text-xl font-bold text-stone-50">
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-stone-50">
                   {selectedLocation.name || 'Selected Field'}
                 </h3>
-                <p className="text-xs sm:text-sm font-mono text-stone-400 mt-0.5">
+                <p className="text-sm font-mono text-stone-400 mt-1">
                   {selectedLocation.latitude.toFixed(4)}° Latitude,{' '}
                   {selectedLocation.longitude.toFixed(4)}° Longitude
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-5">
               <button
                 type="button"
                 onClick={() => setSaveModalOpen(true)}
-                className="inline-flex items-center gap-2.5 bg-stone-800/90 hover:bg-stone-700 text-stone-100 border border-white/10 hover:border-emerald-400/50 px-6 py-3.5 rounded-2xl text-sm font-semibold shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+                className="inline-flex items-center gap-3 bg-stone-800/90 hover:bg-stone-700 text-stone-100 border border-white/10 hover:border-emerald-400/50 px-7 py-4 rounded-2xl text-sm font-semibold shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
               >
                 <Bookmark className="w-4 h-4 text-amber-400" />
                 <span>Save This Field</span>
@@ -543,7 +558,7 @@ export function App() {
                     true
                   )
                 }
-                className="inline-flex items-center gap-2.5 bg-gradient-to-r from-emerald-400 via-emerald-500 to-lime-400 hover:from-emerald-300 hover:to-lime-300 text-stone-950 px-7 py-3.5 rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/20 transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="inline-flex items-center gap-3 bg-gradient-to-r from-emerald-400 via-emerald-500 to-lime-400 hover:from-emerald-300 hover:to-lime-300 text-stone-950 px-8 py-4 rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/20 transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <Mic className="w-4 h-4 stroke-[2.4]" />
                 <span>Ask Alexa About This Field</span>
@@ -552,7 +567,7 @@ export function App() {
           </div>
 
           {savedToast && (
-            <div className="flex items-center gap-2.5 text-sm font-medium text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-5 py-3.5 rounded-2xl w-fit animate-page-reveal">
+            <div className="flex items-center gap-3 text-sm font-medium text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-6 py-4 rounded-2xl w-fit animate-page-reveal">
               <Check className="w-4 h-4 text-emerald-400" />
               <span>{savedToast}</span>
             </div>
@@ -560,21 +575,21 @@ export function App() {
         </section>
 
         {/* ============================================================ */}
-        {/* SCREEN 2: TODAY'S PLANTING GUIDANCE (REVEALED WHEN ASKED)    */}
+        {/* STAGE 2: TODAY'S PLANTING GUIDANCE & KP TELEMETRY            */}
         {/* ============================================================ */}
         <section
           id="planting-report"
-          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+          className="border-t border-white/8 py-44 sm:py-56 space-y-16"
         >
-          <div className="space-y-3 max-w-2xl">
+          <div className="space-y-4 max-w-2xl">
             <span className="text-xs font-semibold uppercase tracking-widest text-emerald-400 block">
               Step 2 &bull; Planting Guidance
             </span>
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
               Today&apos;s Planting Safety Report
             </h2>
-            <p className="text-base text-stone-400 leading-relaxed">
-              Clear guidance on tractor steering drift and satellite lock for your selected location.
+            <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
+              Clear guidance on auto-steer drift, Kp storm index, and tractor GPS lock for your selected acreage.
             </p>
           </div>
 
@@ -588,114 +603,108 @@ export function App() {
         </section>
 
         {/* ============================================================ */}
-        {/* SCREEN 3: SOLAR STORM PRACTICE SIMULATOR                     */}
+        {/* STAGE 3: SOLAR STORM PRACTICE SIMULATOR (KP TESTING)         */}
         {/* ============================================================ */}
         <section
           id="storm-simulator"
-          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+          className="border-t border-white/8 py-44 sm:py-56 space-y-16"
         >
-          <div className="space-y-3 max-w-2xl">
+          <div className="space-y-4 max-w-2xl">
             <span className="text-xs font-semibold uppercase tracking-widest text-amber-400 block">
               Step 3 &bull; Weather Practice
             </span>
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
               Test How Solar Storms Affect GPS
             </h2>
-            <p className="text-base text-stone-400 leading-relaxed">
-              Most days have calm skies. Pick a storm scenario below to preview how tractor auto-steer alerts look and sound during severe solar weather.
+            <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
+              Most days have calm skies (Kp under 4). Pick a storm level below to preview how tractor alerts react during severe solar weather.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {/* Scenario 1: Today's Live Sky */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+            {/* Scenario 1: Live Sky */}
             <button
               type="button"
               onClick={() => handleSelectScenario('live')}
-              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+              className={`text-left rounded-[2rem] p-10 sm:p-12 border transition-all duration-300 flex flex-col justify-between space-y-8 hover:-translate-y-1.5 cursor-pointer ${
                 activeScenario === 'live'
                   ? 'bg-emerald-950/50 border-emerald-400/70 shadow-2xl shadow-emerald-950/50'
                   : 'surface-card hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between">
-                <div className="p-3.5 rounded-2xl bg-emerald-500/15 text-emerald-400">
-                  <Sun className="w-7 h-7" />
+                <div className="p-4 rounded-2xl bg-emerald-500/15 text-emerald-400">
+                  <Sun className="w-8 h-8" />
                 </div>
-                {activeScenario === 'live' && (
-                  <span className="text-xs font-bold text-emerald-300 bg-emerald-950 px-3.5 py-1 rounded-full border border-emerald-500/40">
-                    Active
-                  </span>
-                )}
+                <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-950/90 px-4 py-1.5 rounded-full border border-emerald-500/35">
+                  {activeScenario === 'live' ? 'Active • Live Kp' : 'Live Kp'}
+                </span>
               </div>
 
-              <div className="space-y-2">
-                <h3 className="font-display text-xl font-bold text-stone-50">
+              <div className="space-y-3">
+                <h3 className="font-display text-2xl font-bold text-stone-50">
                   Today&apos;s Live Sky
                 </h3>
-                <p className="text-sm text-stone-400 leading-relaxed">
-                  Uses real-time satellite weather readings for today so you see genuine planting conditions.
+                <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                  Uses real-time solar measurements for today so you see true planting conditions.
                 </p>
               </div>
             </button>
 
-            {/* Scenario 2: Moderate Solar Storm */}
+            {/* Scenario 2: Moderate Storm (Kp 5.5) */}
             <button
               type="button"
               onClick={() => handleSelectScenario('storm-g2')}
-              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+              className={`text-left rounded-[2rem] p-10 sm:p-12 border transition-all duration-300 flex flex-col justify-between space-y-8 hover:-translate-y-1.5 cursor-pointer ${
                 activeScenario === 'storm-g2'
                   ? 'bg-amber-950/50 border-amber-400/70 shadow-2xl shadow-amber-950/50'
                   : 'surface-card hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between">
-                <div className="p-3.5 rounded-2xl bg-amber-500/15 text-amber-400">
-                  <CloudLightning className="w-7 h-7" />
+                <div className="p-4 rounded-2xl bg-amber-500/15 text-amber-400">
+                  <CloudLightning className="w-8 h-8" />
                 </div>
-                {activeScenario === 'storm-g2' && (
-                  <span className="text-xs font-bold text-amber-300 bg-amber-950 px-3.5 py-1 rounded-full border border-amber-500/40">
-                    Active
-                  </span>
-                )}
+                <span className="text-xs font-mono font-bold text-amber-300 bg-amber-950/90 px-4 py-1.5 rounded-full border border-amber-500/35">
+                  {activeScenario === 'storm-g2' ? 'Active • Kp 5.5' : 'Kp 5.5'}
+                </span>
               </div>
 
-              <div className="space-y-2">
-                <h3 className="font-display text-xl font-bold text-stone-50">
+              <div className="space-y-3">
+                <h3 className="font-display text-2xl font-bold text-stone-50">
                   Moderate Solar Storm
                 </h3>
-                <p className="text-sm text-stone-400 leading-relaxed">
-                  Simulates moderate solar interference where GPS precision may wander and require caution.
+                <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                  Simulates moderate solar gusts where GPS steering can wander and require caution.
                 </p>
               </div>
             </button>
 
-            {/* Scenario 3: Severe Solar Storm */}
+            {/* Scenario 3: Severe Storm (Kp 7.8) */}
             <button
               type="button"
               onClick={() => handleSelectScenario('storm-g4')}
-              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+              className={`text-left rounded-[2rem] p-10 sm:p-12 border transition-all duration-300 flex flex-col justify-between space-y-8 hover:-translate-y-1.5 cursor-pointer ${
                 activeScenario === 'storm-g4'
                   ? 'bg-rose-950/50 border-rose-400/70 shadow-2xl shadow-rose-950/50'
                   : 'surface-card hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between">
-                <div className="p-3.5 rounded-2xl bg-rose-500/15 text-rose-400">
-                  <AlertOctagon className="w-7 h-7" />
+                <div className="p-4 rounded-2xl bg-rose-500/15 text-rose-400">
+                  <AlertOctagon className="w-8 h-8" />
                 </div>
-                {activeScenario === 'storm-g4' && (
-                  <span className="text-xs font-bold text-rose-300 bg-rose-950 px-3.5 py-1 rounded-full border border-rose-500/40">
-                    Active
-                  </span>
-                )}
+                <span className="text-xs font-mono font-bold text-rose-300 bg-rose-950/90 px-4 py-1.5 rounded-full border border-rose-500/35">
+                  {activeScenario === 'storm-g4' ? 'Active • Kp 7.8' : 'Kp 7.8'}
+                </span>
               </div>
 
-              <div className="space-y-2">
-                <h3 className="font-display text-xl font-bold text-stone-50">
+              <div className="space-y-3">
+                <h3 className="font-display text-2xl font-bold text-stone-50">
                   Severe Solar Storm
                 </h3>
-                <p className="text-sm text-stone-400 leading-relaxed">
-                  Simulates strong solar gusts that knock tractor GPS off-row and trigger a stop-planting alert.
+                <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                  Simulates extreme storm interference that pushes tractors off-row and triggers stop alerts.
                 </p>
               </div>
             </button>
@@ -703,31 +712,156 @@ export function App() {
         </section>
 
         {/* ============================================================ */}
-        {/* SCREEN 4: YOUR SAVED FARM FIELDS                             */}
+        {/* STAGE 4: SIMPLE 3-STEP FIELD CHECKLIST                       */}
+        {/* ============================================================ */}
+        <section
+          id="how-it-works"
+          className="border-t border-white/8 py-44 sm:py-56 space-y-16"
+        >
+          <div className="space-y-4 max-w-2xl">
+            <span className="text-xs font-semibold uppercase tracking-widest text-emerald-400 block">
+              Daily Field Routine
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+              Three Simple Steps Before You Roll Out
+            </h2>
+            <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
+              Designed so any operator can check GPS reliability in seconds from the cab or kitchen table.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+            <div className="surface-card rounded-[2rem] p-10 sm:p-12 space-y-6">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center font-display text-2xl font-bold">
+                1
+              </div>
+              <h3 className="font-display text-2xl font-bold text-stone-50">
+                Pin Your Field
+              </h3>
+              <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                Search your county or tap anywhere on the satellite view to set your exact planting location.
+              </p>
+              <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                <Navigation className="w-4 h-4" /> Works worldwide with My GPS
+              </div>
+            </div>
+
+            <div className="surface-card rounded-[2rem] p-10 sm:p-12 space-y-6">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center font-display text-2xl font-bold">
+                2
+              </div>
+              <h3 className="font-display text-2xl font-bold text-stone-50">
+                Ask Alexa Out Loud
+              </h3>
+              <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                Tap the green microphone and ask if it&apos;s safe to plant. Alexa checks live sky activity and speaks the answer.
+              </p>
+              <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-amber-300">
+                <Mic className="w-4 h-4" /> Hands-free cab friendly
+              </div>
+            </div>
+
+            <div className="surface-card rounded-[2rem] p-10 sm:p-12 space-y-6">
+              <div className="w-14 h-14 rounded-2xl bg-lime-500/15 border border-lime-500/30 text-lime-400 flex items-center justify-center font-display text-2xl font-bold">
+                3
+              </div>
+              <h3 className="font-display text-2xl font-bold text-stone-50">
+                Plant Straight Rows
+              </h3>
+              <p className="text-sm sm:text-base text-stone-400 leading-relaxed">
+                Avoid wasting seed or overlapping herbicide passes when high solar flares knock auto-steer off course.
+              </p>
+              <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-lime-300">
+                <Sprout className="w-4 h-4" /> Saves seed &amp; fuel
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================ */}
+        {/* STAGE 5: PLAIN TRACTOR DRIFT TOLERANCE GUIDE                 */}
+        {/* ============================================================ */}
+        <section className="border-t border-white/8 py-44 sm:py-56 space-y-16">
+          <div className="space-y-4 max-w-2xl">
+            <span className="text-xs font-semibold uppercase tracking-widest text-amber-400 block">
+              Row Accuracy Reference
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+              What the Drift Numbers Mean for Planting
+            </h2>
+            <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
+              Easy thresholds to decide between row-crop planting, spraying, or waiting until skies settle.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+            <div className="rounded-[2rem] p-10 sm:p-12 bg-emerald-950/35 border border-emerald-500/30 space-y-5">
+              <div className="flex items-center gap-3 text-emerald-400">
+                <ShieldCheck className="w-7 h-7" />
+                <span className="font-display text-xl font-bold text-stone-50">Under 4 Inches</span>
+              </div>
+              <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+                Ideal accuracy (Kp 0 to 4). Precision planters stay locked cleanly on every pass.
+              </p>
+              <span className="inline-block text-xs font-bold text-emerald-300 bg-emerald-950 px-4 py-1.5 rounded-full">
+                Safe for All Crops
+              </span>
+            </div>
+
+            <div className="rounded-[2rem] p-10 sm:p-12 bg-amber-950/35 border border-amber-500/30 space-y-5">
+              <div className="flex items-center gap-3 text-amber-400">
+                <AlertTriangle className="w-7 h-7" />
+                <span className="font-display text-xl font-bold text-stone-50">4 to 10 Inches</span>
+              </div>
+              <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+                Elevated sky interference (Kp 5 to 6). Fine for tillage or spraying, but watch tight row spacing.
+              </p>
+              <span className="inline-block text-xs font-bold text-amber-300 bg-amber-950 px-4 py-1.5 rounded-full">
+                Monitor Furrows Closely
+              </span>
+            </div>
+
+            <div className="rounded-[2rem] p-10 sm:p-12 bg-rose-950/35 border border-rose-500/30 space-y-5">
+              <div className="flex items-center gap-3 text-rose-400">
+                <ShieldAlert className="w-7 h-7" />
+                <span className="font-display text-xl font-bold text-stone-50">Over 10 Inches</span>
+              </div>
+              <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+                Severe solar storm (Kp 7+). Auto-steer may drift crookedly across fields — wait for calm skies.
+              </p>
+              <span className="inline-block text-xs font-bold text-rose-300 bg-rose-950 px-4 py-1.5 rounded-full">
+                Hold Off on Planting
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================ */}
+        {/* STAGE 6: YOUR SAVED FARM FIELDS                              */}
         {/* ============================================================ */}
         <section
           id="saved-fields"
-          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+          className="border-t border-white/8 py-44 sm:py-56 space-y-16"
         >
           <div className="flex flex-wrap items-end justify-between gap-6">
-            <div className="space-y-3 max-w-2xl">
+            <div className="space-y-4 max-w-2xl">
               <span className="text-xs font-semibold uppercase tracking-widest text-emerald-400 block">
-                Step 4 &bull; Quick Access
+                Quick Access
               </span>
               <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
                 Your Saved Farm Fields
               </h2>
-              <p className="text-base text-stone-400 leading-relaxed">
-                Click any saved field to center the satellite map on that farm immediately.
+              <p className="text-base sm:text-lg text-stone-400 leading-relaxed">
+                Click any saved field to jump the satellite map directly to that property.
               </p>
             </div>
 
-            <span className="text-sm font-semibold text-stone-200 bg-stone-900 border border-white/10 px-5 py-2.5 rounded-full">
+            <span className="text-sm font-semibold text-stone-200 bg-stone-900 border border-white/10 px-6 py-3 rounded-full">
               {farmFields.length} Saved Fields
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-10">
             {farmFields.map((farm) => {
               const isSelected =
                 Math.abs(selectedLocation.latitude - farm.latitude) < 0.001 &&
@@ -745,24 +879,24 @@ export function App() {
                     });
                     document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={`text-left rounded-[2rem] p-8 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+                  className={`text-left rounded-[2rem] p-10 border transition-all duration-300 flex flex-col justify-between space-y-8 hover:-translate-y-1.5 cursor-pointer ${
                     isSelected
                       ? 'bg-emerald-950/45 border-emerald-400/70 shadow-2xl shadow-emerald-950/40'
                       : 'surface-card hover:border-white/20'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <h3 className="font-display text-xl font-bold text-stone-50">
+                    <div className="space-y-2.5">
+                      <h3 className="font-display text-xl sm:text-2xl font-bold text-stone-50">
                         {farm.name}
                       </h3>
-                      <span className="inline-block text-xs font-semibold text-amber-300 bg-amber-950/60 border border-amber-500/25 px-3 py-1 rounded-full">
+                      <span className="inline-block text-xs font-semibold text-amber-300 bg-amber-950/60 border border-amber-500/25 px-3.5 py-1.5 rounded-full">
                         {farm.cropType}
                       </span>
                     </div>
 
                     <div
-                      className={`w-3.5 h-3.5 rounded-full mt-1.5 shrink-0 ${
+                      className={`w-4 h-4 rounded-full mt-1.5 shrink-0 ${
                         isSelected
                           ? 'bg-emerald-400 ring-4 ring-emerald-500/25'
                           : 'bg-stone-700'
@@ -770,7 +904,7 @@ export function App() {
                     />
                   </div>
 
-                  <div className="pt-4 border-t border-white/8 flex items-center justify-between text-xs font-mono text-stone-400">
+                  <div className="pt-5 border-t border-white/8 flex items-center justify-between text-xs font-mono text-stone-400">
                     <span>{farm.latitude.toFixed(3)}° Lat</span>
                     <span>{farm.longitude.toFixed(3)}° Lon</span>
                   </div>
@@ -783,7 +917,7 @@ export function App() {
 
       {/* Save Field Clean Modal */}
       {saveModalOpen && (
-        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-6">
           <form
             onSubmit={handleSaveFieldSubmit}
             className="surface-card-elevated rounded-[2rem] p-8 sm:p-10 max-w-md w-full space-y-6"
@@ -823,7 +957,7 @@ export function App() {
                   placeholder="e.g. West Corn Plot"
                   value={newFieldName}
                   onChange={(e) => setNewFieldName(e.target.value)}
-                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3 text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-emerald-400 transition-colors"
+                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3.5 text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-emerald-400 transition-colors"
                 />
               </div>
 
@@ -834,7 +968,7 @@ export function App() {
                 <select
                   value={newFieldCrop}
                   onChange={(e) => setNewFieldCrop(e.target.value)}
-                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3 text-sm text-stone-100 focus:outline-none focus:border-emerald-400 transition-colors"
+                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3.5 text-sm text-stone-100 focus:outline-none focus:border-emerald-400 transition-colors"
                 >
                   <option value="Corn">Corn</option>
                   <option value="Soybeans">Soybeans</option>
@@ -864,9 +998,9 @@ export function App() {
         </div>
       )}
 
-      {/* Minimal Warm Footer */}
-      <footer className="border-t border-white/8 py-12 px-6 sm:px-10 lg:px-16 text-sm text-stone-400">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+      {/* Centered Airy Footer */}
+      <footer className="border-t border-white/8 py-16">
+        <div className="w-full max-w-[1360px] mx-auto px-6 sm:px-12 lg:px-16 flex flex-wrap items-center justify-between gap-4 text-sm text-stone-400">
           <div className="flex items-center gap-2.5">
             <Sprout className="w-4 h-4 text-emerald-400" />
             <span className="font-display font-bold text-stone-200">Holdfast</span>
