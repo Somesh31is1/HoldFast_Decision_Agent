@@ -1,12 +1,13 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  --bg-dark: #080C14;
+  --bg-obsidian: #0B0C0B;
 }
 
 * {
@@ -20,69 +21,133 @@ html {
 }
 
 body {
-  background-color: #080C14;
-  background-image: 
-    radial-gradient(ellipse 90% 40% at 50% 0%, rgba(6, 182, 212, 0.08), transparent 70%),
-    radial-gradient(ellipse 60% 30% at 80% 30%, rgba(99, 102, 241, 0.05), transparent 60%),
-    radial-gradient(ellipse 70% 40% at 20% 70%, rgba(16, 185, 129, 0.04), transparent 70%);
+  background-color: var(--bg-obsidian);
+  background-image:
+    radial-gradient(ellipse 80% 45% at 15% 0%, rgba(16, 185, 129, 0.09), transparent 65%),
+    radial-gradient(ellipse 65% 40% at 90% 15%, rgba(245, 158, 11, 0.06), transparent 65%),
+    radial-gradient(ellipse 70% 45% at 50% 85%, rgba(168, 85, 247, 0.05), transparent 70%);
   background-attachment: fixed;
-  color: #e2e8f0;
+  color: #f5f5f4;
   font-family: var(--font-sans);
   overflow-x: hidden;
   min-height: 100vh;
-  line-height: 1.5;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle, sleek custom scrollbar */
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+/* Smooth Custom Scrollbar (Warm Charcoal & Botanical Emerald) */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #080C14;
+  background: #0B0C0B;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #292524;
   border-radius: 9999px;
-  border: 2px solid #080C14;
+  border: 2px solid #0B0C0B;
+  transition: background 0.2s ease;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #0284c7;
+  background: #10b981;
 }
 
-/* Glassmorphism Panel Helpers */
-.glass-panel {
-  background: rgba(13, 18, 31, 0.7);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(148, 163, 184, 0.1);
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
-}
-
-.glass-panel-elevated {
-  background: rgba(15, 23, 42, 0.75);
+/* Warm Dark Glassmorphism Panels */
+.surface-card {
+  background: rgba(20, 22, 19, 0.72);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: 0 15px 40px -10px rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 48px -18px rgba(0, 0, 0, 0.65);
 }
 
-/* Alexa Pulsing Ring Keyframes */
-@keyframes alexa-pulse {
+.surface-card-elevated {
+  background: rgba(24, 26, 23, 0.85);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 28px 60px -15px rgba(0, 0, 0, 0.75);
+}
+
+/* ============================================ */
+/* Opening Splash & Page Reveal Animations      */
+/* ============================================ */
+@keyframes splash-float-in {
   0% {
-    box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.6), 0 0 20px rgba(59, 130, 246, 0.4);
-  }
-  70% {
-    box-shadow: 0 0 0 30px rgba(6, 182, 212, 0), 0 0 40px rgba(59, 130, 246, 0.6);
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(6, 182, 212, 0), 0 0 20px rgba(59, 130, 246, 0.4);
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
-@keyframes alexa-spin {
+@keyframes splash-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@keyframes page-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-splash-in {
+  animation: splash-float-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-bar {
+  animation: splash-progress 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-page-reveal {
+  animation: page-reveal 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ============================================ */
+/* Alexa Voice Orb Animations (Zero Blue!)      */
+/* ============================================ */
+@keyframes orb-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35), 0 0 35px rgba(16, 185, 129, 0.25);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 18px rgba(16, 185, 129, 0), 0 0 50px rgba(132, 204, 22, 0.3);
+    transform: scale(1.02);
+  }
+}
+
+@keyframes orb-listening-wave {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7), 0 0 30px rgba(16, 185, 129, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 36px rgba(52, 211, 153, 0), 0 0 55px rgba(132, 204, 22, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0), 0 0 30px rgba(16, 185, 129, 0.55);
+  }
+}
+
+@keyframes orb-spin-aura {
   from {
     transform: rotate(0deg);
   }
@@ -91,36 +156,30 @@ body {
   }
 }
 
-.alexa-ring-idle {
-  background: radial-gradient(circle, #0284c7 0%, #0369a1 60%, #0f172a 100%);
-  box-shadow: 0 0 25px rgba(14, 165, 233, 0.3);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+.alexa-orb-idle {
+  background: radial-gradient(circle at 30% 30%, #34d399 0%, #059669 48%, #064e3b 100%);
+  animation: orb-breathe 4s ease-in-out infinite;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
 }
 
-.alexa-ring-listening {
-  animation: alexa-pulse 1.8s infinite;
-  background: radial-gradient(circle, #06b6d4 0%, #0284c7 60%, #0f172a 100%);
+.alexa-orb-listening {
+  background: radial-gradient(circle at 30% 30%, #6ee7b7 0%, #10b981 55%, #065f46 100%);
+  animation: orb-listening-wave 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.alexa-ring-thinking {
-  background: conic-gradient(from 0deg, #06b6d4, #3b82f6, #a855f7, #06b6d4);
-  animation: alexa-spin 1.2s linear infinite;
-  box-shadow: 0 0 30px rgba(6, 182, 212, 0.5);
+.alexa-orb-thinking {
+  background: conic-gradient(from 0deg, #10b981, #f59e0b, #a855f7, #10b981);
+  animation: orb-spin-aura 1.4s linear infinite;
+  box-shadow: 0 0 42px rgba(245, 158, 11, 0.45);
 }
 
-.alexa-ring-speaking {
-  background: radial-gradient(circle, #3b82f6 0%, #1d4ed8 60%, #0f172a 100%);
-  animation: alexa-pulse 1.4s infinite;
-  box-shadow: 0 0 30px rgba(59, 130, 246, 0.5);
+.alexa-orb-speaking {
+  background: radial-gradient(circle at 30% 30%, #a3e635 0%, #10b981 55%, #064e3b 100%);
+  animation: orb-listening-wave 1.3s ease-in-out infinite;
 }
 
-/* Custom Leaflet Map Pin Styles */
-.custom-pin-marker {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* Custom Leaflet Pin & Map Container */
+.custom-pin-marker,
 .custom-farm-marker {
   display: flex;
   align-items: center;
@@ -129,6 +188,6 @@ body {
 
 .leaflet-container {
   font-family: var(--font-sans) !important;
-  background: #0f172a !important;
+  background: #141613 !important;
   border-radius: inherit;
 }

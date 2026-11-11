@@ -3,11 +3,38 @@
  * Uses standard browser Web Speech API (zero external paid APIs!)
  */
 
-// Declare webkitSpeechRecognition for TypeScript
+interface SpeechRecognitionResultEvent {
+  results: {
+    [index: number]: {
+      [index: number]: {
+        transcript: string;
+      };
+    };
+  };
+}
+
+interface SpeechRecognitionErrorEvent {
+  error: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
 declare global {
   interface Window {
-    SpeechRecognition: any;
-    webkitSpeechRecognition: any;
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
   }
 }
 
@@ -39,12 +66,12 @@ export function startVoiceRecognition(
     onStateChange(true);
   };
 
-  recognition.onresult = (event: any) => {
+  recognition.onresult = (event: SpeechRecognitionResultEvent) => {
     const transcript = event.results[0][0].transcript;
     onTranscript(transcript);
   };
 
-  recognition.onerror = (event: any) => {
+  recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
     onStateChange(false);
     if (event.error !== 'no-speech') {
       onError(`Microphone error: ${event.error}`);
@@ -61,7 +88,9 @@ export function startVoiceRecognition(
   return () => {
     try {
       recognition.abort();
-    } catch {}
+    } catch {
+      // Ignore abort errors if recognition already stopped
+    }
   };
 }
 

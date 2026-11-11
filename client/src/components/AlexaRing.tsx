@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mic, Volume2, Sparkles, Radio, MessageSquare } from 'lucide-react';
+import { Mic, Volume2, Sparkles, MessageCircle, VolumeX } from 'lucide-react';
 
 export type AlexaState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
@@ -9,6 +9,7 @@ interface AlexaRingProps {
   lastQuery: string;
   lastReply: string;
   onQuickQuery: (query: string) => void;
+  fieldName?: string;
 }
 
 export const AlexaRing: React.FC<AlexaRingProps> = ({
@@ -17,120 +18,152 @@ export const AlexaRing: React.FC<AlexaRingProps> = ({
   lastQuery,
   lastReply,
   onQuickQuery,
+  fieldName,
 }) => {
   return (
-    <div className="flex flex-col justify-between h-full p-6 sm:p-8 text-center space-y-6">
-      {/* Top Console Header */}
-      <div className="w-full flex items-center justify-between">
-        <div className="flex items-center space-x-2.5">
-          <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
-          <span className="text-xs font-bold tracking-wider text-cyan-300 uppercase">
-            Alexa+ Voice Station
+    <div className="surface-card rounded-[2rem] p-8 sm:p-10 flex flex-col justify-between h-full min-h-[580px] space-y-8 transition-all duration-300">
+      {/* Top Status Strip */}
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center space-x-3">
+          <span className="relative flex h-3 w-3">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" />
+          </span>
+          <span className="text-sm font-semibold text-stone-200 tracking-wide">
+            Alexa+ Voice Assistant
           </span>
         </div>
-        <span className="text-[11px] font-mono text-slate-300 bg-slate-800/80 px-3 py-1 rounded-full border border-slate-700 shadow-sm">
-          Amazon Bedrock &amp; MCP
+
+        <span className="text-xs font-medium text-emerald-300 bg-emerald-950/70 border border-emerald-500/25 px-3.5 py-1.5 rounded-full">
+          Ready to Listen
         </span>
       </div>
 
-      {/* Center Interactive Ring */}
-      <div className="relative my-auto flex flex-col items-center py-4">
-        {/* Glowing Interactive Halo */}
-        <div
-          className={`relative w-40 h-40 sm:w-44 sm:h-44 rounded-full flex items-center justify-center cursor-pointer transition-all duration-500 shadow-xl ${
-            state === 'listening'
-              ? 'alexa-ring-listening'
-              : state === 'thinking'
-              ? 'alexa-ring-thinking'
-              : state === 'speaking'
-              ? 'alexa-ring-speaking'
-              : 'alexa-ring-idle hover:scale-105'
-          }`}
+      {/* Friendly Headline */}
+      <div className="text-center space-y-2">
+        <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-50 tracking-tight">
+          Ask About Today&apos;s Planting
+        </h2>
+        <p className="text-sm text-stone-400 max-w-md mx-auto leading-relaxed">
+          Tap the microphone orb and speak naturally about{' '}
+          <span className="text-emerald-400 font-medium">{fieldName || 'your field'}</span>.
+        </p>
+      </div>
+
+      {/* Center Glowing Microphone Orb */}
+      <div className="flex flex-col items-center justify-center py-4">
+        <button
+          type="button"
           onClick={onClick}
-          title="Click to speak to Alexa+ Decision Agent"
+          aria-label="Tap to speak with Alexa"
+          className={`group relative w-44 h-44 sm:w-48 sm:h-48 rounded-full flex items-center justify-center cursor-pointer focus:outline-none ${
+            state === 'listening'
+              ? 'alexa-orb-listening'
+              : state === 'thinking'
+              ? 'alexa-orb-thinking'
+              : state === 'speaking'
+              ? 'alexa-orb-speaking'
+              : 'alexa-orb-idle hover:scale-[1.04] active:scale-[0.97]'
+          }`}
         >
-          {/* Inner Audio Core */}
-          <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-slate-950 flex flex-col items-center justify-center border-2 border-cyan-500/30 shadow-inner">
+          {/* Inner Warm Charcoal Disc */}
+          <div className="w-36 h-36 sm:w-40 sm:h-40 rounded-full bg-[#0F100E] flex flex-col items-center justify-center border border-emerald-400/25 shadow-inner transition-transform duration-300">
             {state === 'listening' ? (
-              <div className="flex items-center space-x-1.5">
-                {[0.2, 0.4, 0.6, 0.8, 0.4].map((delay, i) => (
+              <div className="flex items-center space-x-2">
+                {[0.15, 0.35, 0.55, 0.35, 0.15].map((delay, i) => (
                   <div
                     key={i}
-                    className="w-1.5 bg-cyan-400 rounded-full animate-bounce"
-                    style={{ height: '28px', animationDelay: `${delay}s` }}
+                    className="w-2 bg-emerald-400 rounded-full animate-bounce"
+                    style={{ height: '32px', animationDelay: `${delay}s` }}
                   />
                 ))}
               </div>
             ) : state === 'thinking' ? (
-              <Sparkles className="w-10 h-10 text-cyan-300 animate-pulse" />
+              <Sparkles className="w-12 h-12 text-amber-300 animate-pulse" />
             ) : state === 'speaking' ? (
-              <Volume2 className="w-10 h-10 text-cyan-400 animate-pulse" />
+              <Volume2 className="w-12 h-12 text-lime-300 animate-pulse" />
             ) : (
-              <Mic className="w-10 h-10 text-cyan-400 transition-transform group-hover:scale-110" />
+              <Mic className="w-12 h-12 text-emerald-400 transition-transform duration-300 group-hover:scale-110" />
             )}
           </div>
-        </div>
+        </button>
 
-        {/* State Label Pill */}
-        <div className="mt-5">
+        {/* Simple Human Status Badge */}
+        <div className="mt-6">
           <span
-            className={`inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide border shadow-md ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all duration-300 ${
               state === 'listening'
-                ? 'bg-cyan-950 border-cyan-400 text-cyan-300 animate-pulse'
+                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
                 : state === 'thinking'
-                ? 'bg-purple-950 border-purple-400 text-purple-300 animate-pulse'
+                ? 'bg-amber-950/80 border-amber-400/50 text-amber-300'
                 : state === 'speaking'
-                ? 'bg-blue-950 border-blue-400 text-blue-300'
-                : 'bg-slate-900 border-slate-700 text-slate-300'
+                ? 'bg-lime-950/80 border-lime-400/50 text-lime-200'
+                : 'bg-stone-900/90 border-white/10 text-stone-300'
             }`}
           >
-            {state === 'listening' && '🎙️ Listening... Speak naturally'}
-            {state === 'thinking' && '🧠 Analyzing space weather & ionosphere...'}
-            {state === 'speaking' && '🔊 Alexa speaking guidance...'}
-            {state === 'idle' && 'Tap ring or click to ask Alexa+'}
+            {state === 'listening' && 'Listening... Speak now'}
+            {state === 'thinking' && 'Checking sky & field conditions...'}
+            {state === 'speaking' && 'Alexa is speaking...'}
+            {state === 'idle' && 'Tap the microphone to talk'}
           </span>
         </div>
       </div>
 
-      {/* Voice Transcript Bubbles */}
-      <div className="w-full space-y-2.5 text-left">
-        {lastQuery && (
-          <div className="p-3.5 bg-slate-900/90 rounded-2xl border border-slate-800 text-xs shadow-md">
-            <span className="text-slate-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">
-              Farmer Spoke:
-            </span>
-            <p className="text-slate-200 font-medium italic">"{lastQuery}"</p>
-          </div>
-        )}
+      {/* Live Conversation Transcript */}
+      {(lastQuery || lastReply) && (
+        <div className="space-y-3 text-left">
+          {lastQuery && (
+            <div className="p-4 rounded-2xl bg-stone-900/80 border border-white/8 text-sm">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 block mb-1">
+                You Asked
+              </span>
+              <p className="text-stone-100 font-medium">&ldquo;{lastQuery}&rdquo;</p>
+            </div>
+          )}
 
-        {lastReply && (
-          <div className="p-4 bg-gradient-to-r from-cyan-950/50 via-slate-900 to-blue-950/30 rounded-2xl border border-cyan-500/30 text-xs shadow-md">
-            <span className="text-cyan-400 font-semibold uppercase tracking-wider text-[10px] block mb-1 flex items-center">
-              <Radio className="w-3.5 h-3.5 mr-1.5 animate-pulse" /> Holdfast Alexa Advisor:
-            </span>
-            <p className="text-cyan-100 font-medium leading-relaxed">{lastReply}</p>
-          </div>
-        )}
-      </div>
+          {lastReply && (
+            <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 text-sm">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" /> Alexa Answer
+                </span>
+                {state === 'speaking' && (
+                  <button
+                    type="button"
+                    onClick={() => window.speechSynthesis?.cancel()}
+                    className="text-[11px] text-stone-400 hover:text-stone-200 flex items-center gap-1 cursor-pointer"
+                  >
+                    <VolumeX className="w-3.5 h-3.5" /> Mute
+                  </button>
+                )}
+              </div>
+              <p className="text-stone-100 leading-relaxed">{lastReply}</p>
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* Suggested Questions Chips */}
-      <div className="w-full pt-3 border-t border-slate-800 text-left">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-2 flex items-center">
-          <MessageSquare className="w-3.5 h-3.5 mr-1.5 text-cyan-400" /> Suggested Voice Prompts:
+      {/* Spacious Tap-to-Ask Suggestions */}
+      <div className="pt-4 border-t border-white/8 space-y-3">
+        <span className="text-xs font-semibold text-stone-400 flex items-center gap-2">
+          <MessageCircle className="w-4 h-4 text-emerald-400" />
+          Or tap a quick question:
         </span>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="flex flex-col gap-2.5">
           {[
-            'Can I plant North field today?',
-            'What is the space weather right now?',
+            fieldName
+              ? `Can I plant ${fieldName} today?`
+              : 'Can I plant my field today?',
+            'How accurate is tractor GPS right now?',
             'Check my current GPS location',
-            'Is South field safe from solar storms?',
           ].map((prompt, i) => (
             <button
               key={i}
+              type="button"
               onClick={() => onQuickQuery(prompt)}
-              className="text-xs bg-slate-900/80 hover:bg-slate-800 hover:text-cyan-300 hover:border-cyan-400 text-slate-300 p-2.5 rounded-xl border border-slate-700/80 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] text-left cursor-pointer font-medium"
+              className="w-full text-left text-sm font-medium text-stone-200 bg-stone-900/80 hover:bg-stone-800/90 hover:text-emerald-300 border border-white/8 hover:border-emerald-500/40 px-4 py-3 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer"
             >
-              "{prompt}"
+              &ldquo;{prompt}&rdquo;
             </button>
           ))}
         </div>

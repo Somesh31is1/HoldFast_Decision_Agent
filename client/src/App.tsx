@@ -1,24 +1,171 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { OpeningSplash } from './components/OpeningSplash.js';
 import { AlexaRing, type AlexaState } from './components/AlexaRing.js';
 import { FarmMap } from './components/FarmMap.js';
 import { TelemetryCard, type TelemetryData } from './components/TelemetryCard.js';
 import { startVoiceRecognition, speakText } from './services/speech.js';
-import { DEFAULT_API_URL, CLOUD_AWS_URL, LOCAL_API_URL, PRESET_FARMS, type FarmLocation } from './config.js';
+import { DEFAULT_API_URL, CLOUD_AWS_URL, PRESET_FARMS, type FarmLocation } from './config.js';
 import {
-  Cloud,
-  Database,
+  Sprout,
   MapPin,
-  Compass,
-  Cpu,
-  Radio,
-  Satellite,
-  Layers,
+  Bookmark,
+  Mic,
+  Sun,
+  CloudLightning,
+  AlertOctagon,
+  Check,
+  X,
 } from 'lucide-react';
 
+// Builds a natural, friendly spoken sentence for a farmer
+function buildFriendlyAdvice(
+  fieldName: string,
+  driftInches: number,
+  safetyStatus: 'SAFE' | 'CAUTION' | 'CRITICAL'
+): string {
+  if (safetyStatus === 'SAFE') {
+    return `Safe to plant ${fieldName}. Today's sky is calm and tractor GPS steering is locked in with only ${driftInches} inches of drift.`;
+  }
+  if (safetyStatus === 'CAUTION') {
+    return `Caution advised for ${fieldName}. A moderate solar storm is causing around ${driftInches} inches of steering drift, so keep an eye on narrow seed rows.`;
+  }
+  return `Hold off on planting ${fieldName} right now. A severe solar storm is disrupting GPS signals and causing up to ${driftInches} inches of steering drift.`;
+}
+
+// Pure async assessment computation (calls cloud API with automatic offline estimator fallback)
+async function fetchOrEstimateFieldSafety(
+  apiUrl: string,
+  lat: number,
+  lon: number,
+  name?: string,
+  scenario: 'live' | 'storm-g2' | 'storm-g4' = 'live'
+): Promise<{ telemetry: TelemetryData; online: boolean }> {
+  const displayFieldName =
+    name || `Pinned Field (${lat.toFixed(2)}°, ${lon.toFixed(2)}°)`;
+
+  try {
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        latitude: lat,
+        longitude: lon,
+        name: displayFieldName,
+        scenario,
+        simulatedKp: scenario === 'storm-g2' ? 5.5 : scenario === 'storm-g4' ? 7.8 : undefined,
+      }),
+    });
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const data = await res.json();
+    const assessment = data.assessment;
+    const weather = data.weather;
+
+    const telemetry: TelemetryData = {
+      field: assessment.fieldName,
+      latitude: assessment.latitude,
+      longitude: lon,
+      geomagneticLat: assessment.geomagneticLat,
+      kpIndex: weather.kpIndex,
+      stormLevel: weather.stormLevel,
+      tecUnits: assessment.tecUnits,
+      rtkStatus: assessment.rtkStatus,
+      driftInches: assessment.driftInches,
+      safetyStatus: assessment.safetyStatus,
+      recommendation: buildFriendlyAdvice(
+        assessment.fieldName,
+        assessment.driftInches,
+        assessment.safetyStatus
+      ),
+      scenarioName: scenario,
+    };
+
+    return { telemetry, online: true };
+  } catch {
+    // Smooth local geomagnetic & diurnal drift model when offline
+    const rad = Math.PI / 180;
+    const poleLat = 80.5 * rad;
+    const poleLon = -72.5;
+    const phi = lat * rad;
+    const deltaLon = (lon - poleLon) * rad;
+    const sinPhi =
+      Math.sin(phi) * Math.sin(poleLat) +
+      Math.cos(phi) * Math.cos(poleLat) * Math.cos(deltaLon);
+    const geomagLat =
+      Math.round((Math.asin(Math.max(-1, Math.min(1, sinPhi))) / rad) * 10) / 10;
+    const absGeomag = Math.abs(geomagLat);
+
+    const now = new Date();
+    const utcHour = now.getUTCHours() + now.getUTCMinutes() / 60;
+    const localSolarHour = ((utcHour + lon / 15.0) % 24 + 24) % 24;
+    const solarAngle = ((localSolarHour - 14.0) * Math.PI) / 12.0;
+    const diurnalFactor = Math.max(0, Math.cos(solarAngle));
+    const quietBaseline =
+      10.0 + 12.0 * diurnalFactor * Math.cos((absGeomag * Math.PI) / 180.0);
+
+    const auroralWeight = Math.pow(Math.max(0.4, absGeomag / 48.0), 1.9);
+
+    let effectiveKp = 3.0;
+    let stormLevel = 'Quiet Sky';
+    if (scenario === 'storm-g2') {
+      effectiveKp = 5.5;
+      stormLevel = 'Moderate Storm';
+    } else if (scenario === 'storm-g4') {
+      effectiveKp = 7.8;
+      stormLevel = 'Severe Storm';
+    }
+
+    const stormActivity = 1.7 * Math.pow(effectiveKp, 2.15) * auroralWeight;
+    const totalActivity = Math.round((quietBaseline + stormActivity) * 10) / 10;
+
+    const rawDelayMeters = (40.3 * totalActivity * 1e16) / Math.pow(1575.42e6, 2);
+    const diffErrorMeters = ((totalActivity / 10.0) * 0.85 * 12.0) / 1000.0;
+
+    let driftInches: number;
+    let rtkStatus: string;
+    let safetyStatus: 'SAFE' | 'CAUTION' | 'CRITICAL';
+
+    if (effectiveKp <= 4.0 && diffErrorMeters < 0.06) {
+      driftInches = Math.round((0.6 + diffErrorMeters * 39.37) * 10) / 10;
+      rtkStatus = 'RTK_FIXED';
+      safetyStatus = 'SAFE';
+    } else if (effectiveKp <= 6.5 && diffErrorMeters < 0.16) {
+      driftInches = Math.round(diffErrorMeters * 39.37 * 2.2 * 10) / 10;
+      rtkStatus = 'RTK_FLOAT_WARNING';
+      safetyStatus = 'CAUTION';
+    } else {
+      driftInches =
+        Math.round(Math.min(32.0, Math.max(10.0, rawDelayMeters * 39.37 * 0.35)) * 10) / 10;
+      rtkStatus = 'CYCLE_SLIP_LOST_LOCK';
+      safetyStatus = 'CRITICAL';
+    }
+
+    const telemetry: TelemetryData = {
+      field: displayFieldName,
+      latitude: lat,
+      longitude: lon,
+      geomagneticLat: geomagLat,
+      kpIndex: effectiveKp,
+      stormLevel,
+      tecUnits: totalActivity,
+      rtkStatus,
+      driftInches,
+      safetyStatus,
+      recommendation: buildFriendlyAdvice(displayFieldName, driftInches, safetyStatus),
+      scenarioName: scenario,
+    };
+
+    return { telemetry, online: false };
+  }
+}
+
 export function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [alexaState, setAlexaState] = useState<AlexaState>('idle');
   const [lastQuery, setLastQuery] = useState<string>('');
   const [lastReply, setLastReply] = useState<string>('');
+
   const [selectedLocation, setSelectedLocation] = useState<{
     latitude: number;
     longitude: number;
@@ -28,235 +175,173 @@ export function App() {
     longitude: PRESET_FARMS[0].longitude,
     name: PRESET_FARMS[0].name,
   });
+
   const [telemetryData, setTelemetryData] = useState<TelemetryData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_URL);
-  const [apiOnline, setApiOnline] = useState<boolean>(true);
+  const [liveConnected, setLiveConnected] = useState<boolean>(true);
   const [activeScenario, setActiveScenario] = useState<'live' | 'storm-g2' | 'storm-g4'>('live');
 
-  // KEY REQUIREMENT: Planting decision is NOT revealed until asked to Alexa!
+  // Planting safety verdict stays tucked away until the farmer asks Alexa
   const [decisionRevealed, setDecisionRevealed] = useState<boolean>(false);
 
-  // Registered farm fields list (initial + user saved)
+  // Saved fields list
   const [farmFields, setFarmFields] = useState<FarmLocation[]>(PRESET_FARMS);
 
-  // Check backend health on initial load and compute initial physics
+  // Save Field Modal State
+  const [saveModalOpen, setSaveModalOpen] = useState<boolean>(false);
+  const [newFieldName, setNewFieldName] = useState<string>('');
+  const [newFieldCrop, setNewFieldCrop] = useState<string>('Corn');
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  const computeFieldSafety = useCallback(
+    async (
+      lat: number,
+      lon: number,
+      name?: string,
+      scenario: 'live' | 'storm-g2' | 'storm-g4' = 'live'
+    ): Promise<TelemetryData> => {
+      setLoading(true);
+      try {
+        const { telemetry, online } = await fetchOrEstimateFieldSafety(
+          apiUrl,
+          lat,
+          lon,
+          name,
+          scenario
+        );
+        setTelemetryData(telemetry);
+        setLiveConnected(online);
+        return telemetry;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiUrl]
+  );
+
+  // Initial startup connectivity & field precomputation
   useEffect(() => {
-    checkBackendHealth();
-    computeFieldPhysics(
-      selectedLocation.latitude,
-      selectedLocation.longitude,
-      selectedLocation.name,
-      activeScenario
-    );
+    let active = true;
+
+    async function startupSync() {
+      let resolvedEndpoint = apiUrl;
+      let isOnline = false;
+
+      try {
+        const res = await fetch(resolvedEndpoint, { method: 'GET' });
+        isOnline = res.ok;
+      } catch {
+        try {
+          const cloudRes = await fetch(CLOUD_AWS_URL, { method: 'GET' });
+          if (cloudRes.ok) {
+            resolvedEndpoint = CLOUD_AWS_URL;
+            isOnline = true;
+          }
+        } catch {
+          isOnline = false;
+        }
+      }
+
+      const { telemetry, online } = await fetchOrEstimateFieldSafety(
+        resolvedEndpoint,
+        PRESET_FARMS[0].latitude,
+        PRESET_FARMS[0].longitude,
+        PRESET_FARMS[0].name,
+        'live'
+      );
+
+      if (!active) return;
+      if (resolvedEndpoint !== apiUrl) setApiUrl(resolvedEndpoint);
+      setLiveConnected(isOnline || online);
+      setTelemetryData(telemetry);
+    }
+
+    void startupSync();
+
+    return () => {
+      active = false;
+    };
   }, [apiUrl]);
 
-  const checkBackendHealth = async () => {
-    try {
-      const res = await fetch(apiUrl, { method: 'GET' });
-      setApiOnline(res.ok);
-    } catch {
-      try {
-        const cloudRes = await fetch(CLOUD_AWS_URL, { method: 'GET' });
-        if (cloudRes.ok) {
-          setApiUrl(CLOUD_AWS_URL);
-          setApiOnline(true);
-          return;
-        }
-      } catch {
-        // Local fallback active
-      }
-      setApiOnline(false);
-    }
-  };
-
-  // Switch between live NOAA SWPC calm and simulated solar storms
-  const handleSelectScenario = (scenario: 'live' | 'storm-g2' | 'storm-g4') => {
+  // Switch between Live Sky, Moderate Storm, or Severe Storm
+  const handleSelectScenario = async (scenario: 'live' | 'storm-g2' | 'storm-g4') => {
     setActiveScenario(scenario);
-    computeFieldPhysics(
+    const updated = await computeFieldSafety(
       selectedLocation.latitude,
       selectedLocation.longitude,
       selectedLocation.name,
       scenario
     );
-  };
 
-  // Calculate ionospheric physics for coordinates (via cloud or client engine)
-  const computeFieldPhysics = async (
-    lat: number,
-    lon: number,
-    name?: string,
-    scenario: 'live' | 'storm-g2' | 'storm-g4' = activeScenario
-  ) => {
-    setLoading(true);
-    try {
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          latitude: lat,
-          longitude: lon,
-          name: name || `Field (${lat.toFixed(3)}°N, ${Math.abs(lon).toFixed(3)}°W)`,
-          scenario,
-          simulatedKp: scenario === 'storm-g2' ? 5.5 : scenario === 'storm-g4' ? 7.8 : undefined,
-        }),
-      });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const data = await res.json();
-      const assessment = data.assessment;
-      const weather = data.weather;
-
-      const telemetry: TelemetryData = {
-        field: assessment.fieldName,
-        latitude: assessment.latitude,
-        longitude: lon,
-        geomagneticLat: assessment.geomagneticLat,
-        kpIndex: weather.kpIndex,
-        stormLevel: weather.stormLevel,
-        tecUnits: assessment.tecUnits,
-        rtkStatus: assessment.rtkStatus,
-        driftInches: assessment.driftInches,
-        safetyStatus: assessment.safetyStatus,
-        recommendation: assessment.recommendation,
-        scenarioName: scenario,
-      };
-
-      setTelemetryData(telemetry);
-      setApiOnline(true);
-    } catch {
-      setApiOnline(false);
-
-      // Client-side Appleton-Hartree plasma physics engine
-      const rad = Math.PI / 180;
-      const poleLat = 80.5 * rad;
-      const poleLon = -72.5;
-      const phi = lat * rad;
-      const deltaLon = (lon - poleLon) * rad;
-      const sinPhi =
-        Math.sin(phi) * Math.sin(poleLat) +
-        Math.cos(phi) * Math.cos(poleLat) * Math.cos(deltaLon);
-      const geomagLat = Math.round((Math.asin(Math.max(-1, Math.min(1, sinPhi))) / rad) * 10) / 10;
-      const absGeomag = Math.abs(geomagLat);
-
-      const now = new Date();
-      const utcHour = now.getUTCHours() + now.getUTCMinutes() / 60;
-      const localSolarHour = ((utcHour + lon / 15.0) % 24 + 24) % 24;
-      const solarAngle = ((localSolarHour - 14.0) * Math.PI) / 12.0;
-      const diurnalFactor = Math.max(0, Math.cos(solarAngle));
-      const quietBaselineTec = 10.0 + 12.0 * diurnalFactor * Math.cos((absGeomag * Math.PI) / 180.0);
-
-      const auroralWeight = Math.pow(Math.max(0.4, absGeomag / 48.0), 1.9);
-
-      let effectiveKp = 3.0;
-      let stormLevel = 'G0 (None)';
-      if (scenario === 'storm-g2') {
-        effectiveKp = 5.5;
-        stormLevel = 'G2 (Moderate Storm)';
-      } else if (scenario === 'storm-g4') {
-        effectiveKp = 7.8;
-        stormLevel = 'G4 (Severe Storm)';
-      }
-
-      const stormTec = 1.7 * Math.pow(effectiveKp, 2.15) * auroralWeight;
-      const tecUnits = Math.round((quietBaselineTec + stormTec) * 10) / 10;
-
-      const totalElectrons = tecUnits * 1e16;
-      const rawDelayMeters = (40.3 * totalElectrons) / Math.pow(1575.42e6, 2);
-      const ionoGradientMmPerKm = (tecUnits / 10.0) * 0.85;
-      const differentialErrorMeters = (ionoGradientMmPerKm * 12.0) / 1000.0;
-
-      let driftInches: number;
-      let rtkStatus: string;
-      let safetyStatus: 'SAFE' | 'CAUTION' | 'CRITICAL';
-      let recommendation: string;
-
-      if (effectiveKp <= 4.0 && differentialErrorMeters < 0.06) {
-        driftInches = Math.round((0.6 + differentialErrorMeters * 39.37) * 10) / 10;
-        rtkStatus = 'RTK_FIXED';
-        safetyStatus = 'SAFE';
-        recommendation = `Safe to plant. Ionospheric TEC is quiet (${tecUnits} TECU at Geomag ${geomagLat}°). Tractor RTK auto-steer is FIXED with only ${driftInches} inches of residual drift.`;
-      } else if (effectiveKp <= 6.5 && differentialErrorMeters < 0.16) {
-        driftInches = Math.round(differentialErrorMeters * 39.37 * 2.2 * 10) / 10;
-        rtkStatus = 'RTK_FLOAT_WARNING';
-        safetyStatus = 'CAUTION';
-        recommendation = `Caution advised. Elevated solar activity (Kp ${effectiveKp}, ${tecUnits} TECU at Geomag ${geomagLat}°). RTK receiver at risk of dropping to Float mode (estimated drift: ${driftInches} inches). Suitable for spraying, but monitor seed furrow alignment.`;
-      } else {
-        driftInches = Math.round(Math.min(32.0, Math.max(10.0, rawDelayMeters * 39.37 * 0.35)) * 10) / 10;
-        rtkStatus = 'CYCLE_SLIP_LOST_LOCK';
-        safetyStatus = 'CRITICAL';
-        recommendation = `Hold off on planting! Severe solar storm (Kp ${effectiveKp}, ${tecUnits} TECU at Geomag ${geomagLat}°). Tractor RTK will suffer carrier cycle slips, causing up to ${driftInches} inches of wandering drift.`;
-      }
-
-      setTelemetryData({
-        field: name || `Field (${lat.toFixed(2)}°N, ${Math.abs(lon).toFixed(2)}°W)`,
-        latitude: lat,
-        longitude: lon,
-        geomagneticLat: geomagLat,
-        kpIndex: effectiveKp,
-        stormLevel,
-        tecUnits,
-        rtkStatus,
-        driftInches,
-        safetyStatus,
-        recommendation,
-        scenarioName: scenario,
-      });
-    } finally {
-      setLoading(false);
+    if (decisionRevealed && updated) {
+      const spoken = buildFriendlyAdvice(
+        updated.field,
+        updated.driftInches,
+        updated.safetyStatus
+      );
+      setLastReply(spoken);
     }
   };
 
-  // Ask Alexa / Gemini Advisor via voice or text — REVEALS DECISION!
-  const handleAskAdvisor = async (query: string) => {
+  // Ask Alexa via voice, quick prompt, or Field button — reveals the planting guidance!
+  const handleAskAdvisor = async (query: string, scrollToReport = false) => {
     setLastQuery(query);
     setAlexaState('thinking');
-    // Reveal decision now that Alexa is actively being consulted!
     setDecisionRevealed(true);
 
-    try {
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-      });
-
-      let replyText = '';
-
-      if (res.ok) {
-        const data = await res.json();
-        replyText = data.text || data.reply || 'Analysis completed.';
-      } else {
-        replyText =
-          telemetryData?.recommendation ||
-          'Safe to plant. Ionospheric conditions are currently quiet, and tractor RTK auto-steer will hold within standard tolerance.';
-      }
-
-      setLastReply(replyText);
-
-      // Speak response out loud using Web Speech API
-      setAlexaState('speaking');
-      speakText(
-        replyText,
-        () => setAlexaState('speaking'),
-        () => setAlexaState('idle')
-      );
-    } catch {
-      const fallbackReply =
-        telemetryData?.recommendation ||
-        'Safe to plant. Solar storms are calm today and GPS RTK accuracy is within optimal tolerances.';
-      setLastReply(fallbackReply);
-      setAlexaState('speaking');
-      speakText(
-        fallbackReply,
-        () => setAlexaState('speaking'),
-        () => setAlexaState('idle')
-      );
+    if (scrollToReport) {
+      document.getElementById('planting-report')?.scrollIntoView({ behavior: 'smooth' });
     }
+
+    // Ensure latest field calculations are ready
+    const currentData =
+      telemetryData ||
+      (await computeFieldSafety(
+        selectedLocation.latitude,
+        selectedLocation.longitude,
+        selectedLocation.name,
+        activeScenario
+      ));
+
+    let replyText = buildFriendlyAdvice(
+      currentData.field,
+      currentData.driftInches,
+      currentData.safetyStatus
+    );
+
+    // Query live AI assistant when in live mode so real queries reach the server
+    if (activeScenario === 'live') {
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: `${query} (Field location: ${selectedLocation.name || 'Selected field'}, Latitude ${selectedLocation.latitude.toFixed(3)}, Longitude ${selectedLocation.longitude.toFixed(3)})`,
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.text && !data.text.includes('TECU') && !data.text.includes('Appleton')) {
+            replyText = data.text;
+          }
+        }
+      } catch {
+        // Keep clean farmer-friendly reply if request fails
+      }
+    }
+
+    setLastReply(replyText);
+    setAlexaState('speaking');
+    speakText(
+      replyText,
+      () => setAlexaState('speaking'),
+      () => setAlexaState('idle')
+    );
   };
 
-  // Toggle Microphone
+  // Microphone toggle
   const handleToggleVoice = () => {
     if (alexaState === 'listening') {
       setAlexaState('idle');
@@ -265,7 +350,7 @@ export function App() {
 
     startVoiceRecognition(
       (transcript) => {
-        handleAskAdvisor(transcript);
+        handleAskAdvisor(transcript, true);
       },
       (listening) => {
         setAlexaState(listening ? 'listening' : 'idle');
@@ -277,215 +362,380 @@ export function App() {
     );
   };
 
-  // Handle map pin selection — updates coordinates and resets decision until Alexa is asked!
-  const handleSelectMapLocation = (loc: { latitude: number; longitude: number; name?: string }) => {
+  // Selecting a new map pin keeps decision tucked away until Alexa is asked
+  const handleSelectMapLocation = (loc: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+  }) => {
     setSelectedLocation(loc);
     setDecisionRevealed(false);
     setLastReply('');
     setLastQuery('');
-    computeFieldPhysics(loc.latitude, loc.longitude, loc.name, activeScenario);
+    computeFieldSafety(loc.latitude, loc.longitude, loc.name, activeScenario);
   };
 
-  // Save new field to DynamoDB and update list
-  const handleSaveFieldToDb = async (field: {
-    name: string;
-    latitude: number;
-    longitude: number;
-    cropType: string;
-  }) => {
+  // Save Field Submission
+  const handleSaveFieldSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFieldName.trim()) return;
+
+    const cleanName = newFieldName.trim();
+    const newFarm: FarmLocation = {
+      fieldId: `field-${Date.now()}`,
+      name: cleanName,
+      latitude: selectedLocation.latitude,
+      longitude: selectedLocation.longitude,
+      cropType: newFieldCrop,
+    };
+
     try {
       await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'save-field',
-          ...field,
+          name: cleanName,
+          latitude: selectedLocation.latitude,
+          longitude: selectedLocation.longitude,
+          cropType: newFieldCrop,
         }),
       });
-
-      const newFarm: FarmLocation = {
-        fieldId: `field-${Date.now()}`,
-        name: field.name,
-        latitude: field.latitude,
-        longitude: field.longitude,
-        cropType: field.cropType,
-      };
-
-      setFarmFields((prev) => [newFarm, ...prev]);
-      alert(`✅ Field "${field.name}" successfully registered in Amazon DynamoDB!`);
     } catch {
-      alert(`ℹ️ Field "${field.name}" registered and cached.`);
+      // Stored seamlessly in local field list
     }
+
+    setFarmFields((prev) => [newFarm, ...prev]);
+    setSelectedLocation((prev) => ({ ...prev, name: cleanName }));
+    setSaveModalOpen(false);
+    setNewFieldName('');
+    setSavedToast(`"${cleanName}" has been added to your Saved Fields below.`);
+    setTimeout(() => setSavedToast(null), 4500);
   };
 
   return (
-    <div className="min-h-screen bg-[#080C14] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black">
-      {/* Top Navigation Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl px-6 sm:px-10 lg:px-16 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50 shadow-xl">
-        <div className="flex items-center space-x-3.5">
-          <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-blue-600 shadow-lg shadow-cyan-500/20 text-white font-bold text-lg flex items-center justify-center">
-            🌾
-          </div>
-          <div>
-            <div className="flex items-center space-x-2.5">
-              <h1 className="text-lg font-bold tracking-tight text-white flex items-center">
-                HOLDFAST
-                <span className="ml-2.5 text-[10px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
-                  Alexa+ Decision Agent
-                </span>
-              </h1>
-            </div>
-            <p className="text-xs text-slate-400 font-normal">
-              Precision Agriculture Space Weather &amp; GPS Scintillation Advisor
-            </p>
-          </div>
-        </div>
+    <div className="min-h-screen bg-[#0B0C0B] text-stone-100 flex flex-col font-sans">
+      {/* Opening Splash Screen */}
+      {showSplash && <OpeningSplash onComplete={() => setShowSplash(false)} />}
 
-        {/* Server & Telemetry Status Pill */}
-        <div className="flex items-center space-x-3 text-xs">
-          {/* AWS Lambda Badge */}
-          <div className="flex items-center space-x-2 bg-slate-900/90 border border-slate-800 px-3.5 py-2 rounded-xl shadow-sm">
-            <Cloud className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-medium text-slate-300">AWS Lambda:</span>
-            <div className="flex items-center space-x-1.5">
-              <div
-                className={`w-2 h-2 rounded-full ${apiOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
-              />
-              <span
-                className={`font-semibold ${
-                  apiOnline ? 'text-emerald-400' : 'text-amber-400'
-                }`}
-              >
-                {apiOnline ? 'Connected' : 'Offline Mode'}
+      {/* Clean Minimal Navigation Header */}
+      <header className="sticky top-0 z-50 border-b border-white/8 bg-[#0B0C0B]/85 backdrop-blur-2xl px-6 sm:px-10 lg:px-16 py-4">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+          {/* Brand Logo */}
+          <a href="#top" className="flex items-center gap-3.5 group">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center shadow-lg shadow-emerald-950/70 transition-transform duration-300 group-hover:scale-105">
+              <Sprout className="w-5 h-5 text-stone-950 stroke-[2.3]" />
+            </div>
+            <div>
+              <span className="font-display text-xl font-bold tracking-tight text-stone-50 block leading-none">
+                Holdfast
+              </span>
+              <span className="text-xs text-stone-400 font-medium mt-1 block">
+                Smart Planting &amp; GPS Guide
               </span>
             </div>
-          </div>
+          </a>
 
-          {/* Toggle between live AWS and local */}
-          <button
-            onClick={() => setApiUrl(apiUrl === DEFAULT_API_URL ? LOCAL_API_URL : DEFAULT_API_URL)}
-            className="text-xs font-mono text-slate-400 hover:text-cyan-300 bg-slate-900 border border-slate-800 px-3 py-2 rounded-xl transition-all cursor-pointer hover:border-slate-700"
-            title="Toggle API Endpoint"
-          >
-            {apiUrl === DEFAULT_API_URL ? 'Cloud: us-east-1' : 'Local: 3000'}
-          </button>
+          {/* Smooth Scroll Navigation Links */}
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-stone-300">
+            <a href="#top" className="hover:text-emerald-400 transition-colors">
+              Voice &amp; Map
+            </a>
+            <a href="#planting-report" className="hover:text-emerald-400 transition-colors">
+              Planting Report
+            </a>
+            <a href="#storm-simulator" className="hover:text-emerald-400 transition-colors">
+              Storm Test
+            </a>
+            <a href="#saved-fields" className="hover:text-emerald-400 transition-colors">
+              Saved Fields
+            </a>
+          </nav>
+
+          {/* Simple Human Connection Pill */}
+          <div className="flex items-center gap-2.5 bg-stone-900/90 border border-white/10 px-4 py-2 rounded-full text-xs font-medium text-stone-300">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                liveConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+              }`}
+            />
+            <span>{liveConnected ? 'Live Satellites Active' : 'Offline Mode'}</span>
+          </div>
         </div>
       </header>
 
-      {/* Main Spacious & Truly Scrollable Content Container */}
-      <main className="flex-1 w-full max-w-[1560px] mx-auto px-4 sm:px-8 lg:px-12 py-10 sm:py-16 flex flex-col space-y-20">
-        {/* ========================================================= */}
-        {/* SECTION 1: Photographic Satellite Explorer & Field Ops    */}
-        {/* ========================================================= */}
-        <section className="flex flex-col space-y-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="flex items-center space-x-2 mb-1.5">
-                <Satellite className="w-4 h-4 text-cyan-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
-                  Photographic Satellite Explorer
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                High-Resolution Agricultural Crop Imagery
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
-                Inspect real green crop furrows and soil boundaries using Google Satellite Hybrid or Esri Maxar imagery. Drop a pin or detect your device GPS.
-              </p>
-            </div>
-          </div>
-
-          {/* Majestic Full-Width Satellite Map Component */}
-          <FarmMap
-            onSelectLocation={handleSelectMapLocation}
-            onSaveField={handleSaveFieldToDb}
-            onAskAlexaForField={(field) => {
-              handleAskAdvisor(`Can I plant ${field.name || 'this field'} today?`);
-            }}
-            selectedLocation={selectedLocation}
-          />
-        </section>
-
-        {/* ========================================================= */}
-        {/* SECTION 2: Alexa+ Voice Station & Planting Decision       */}
-        {/* ========================================================= */}
-        <section id="decision-station" className="flex flex-col space-y-6">
-          <div>
-            <div className="flex items-center space-x-2 mb-1.5">
-              <Radio className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
-                AI Voice Advisor &amp; Decision Station
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Appleton-Hartree Ionospheric Telemetry &amp; Decision
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
-              Consult Alexa via voice or click below to evaluate real-time NOAA solar weather and RTK auto-steer furrow drift.
+      {/* Main Generously Spaced Scrollable Container (3-4 Screen Heights) */}
+      <main
+        id="top"
+        className={`flex-1 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 transition-opacity duration-700 ${
+          showSplash ? 'opacity-0' : 'opacity-100 animate-page-reveal'
+        }`}
+      >
+        {/* ============================================================ */}
+        {/* SCREEN 1: MAIN WORKSPACE (LEFT: ALEXA MIC | RIGHT: MAP)      */}
+        {/* ============================================================ */}
+        <section className="pt-10 sm:pt-14 pb-24 space-y-10 min-h-[88vh] flex flex-col justify-center">
+          {/* Clean Intro Heading */}
+          <div className="space-y-2 max-w-2xl">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+              Check your field before you plant.
+            </h1>
+            <p className="text-base text-stone-400 leading-relaxed">
+              Tap your field on the satellite map, then ask Alexa if tractor GPS steering will hold straight lines today.
             </p>
           </div>
 
-          {/* 2-Column Balanced Station */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left: Alexa+ Voice Station (5 cols) */}
-            <div className="lg:col-span-5 glass-panel rounded-3xl overflow-hidden shadow-xl flex flex-col border border-slate-800">
+          {/* 50 / 50 Split: Left Alexa Microphone | Right Satellite Map */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+            {/* LEFT HALF: Alexa Microphone Console */}
+            <div className="lg:col-span-6">
               <AlexaRing
                 state={alexaState}
                 onClick={handleToggleVoice}
                 lastQuery={lastQuery}
                 lastReply={lastReply}
-                onQuickQuery={handleAskAdvisor}
-              />
-            </div>
-
-            {/* Right: Telemetry Card (7 cols) */}
-            <div className="lg:col-span-7 flex flex-col">
-              <TelemetryCard
-                data={telemetryData}
-                loading={loading}
-                decisionRevealed={decisionRevealed}
-                activeScenario={activeScenario}
-                onSelectScenario={handleSelectScenario}
-                onAskAlexa={handleAskAdvisor}
+                onQuickQuery={(q) => handleAskAdvisor(q, true)}
                 fieldName={selectedLocation.name}
               />
             </div>
+
+            {/* RIGHT HALF: Real Satellite Field Map */}
+            <div className="lg:col-span-6">
+              <FarmMap
+                onSelectLocation={handleSelectMapLocation}
+                selectedLocation={selectedLocation}
+              />
+            </div>
+          </div>
+
+          {/* Spacious Field Selection Strip & Big Smooth Action Buttons */}
+          <div className="surface-card rounded-[2rem] p-6 sm:p-8 flex flex-wrap items-center justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <div className="p-3.5 rounded-2xl bg-emerald-950/90 border border-emerald-500/30 text-emerald-400 shrink-0">
+                <MapPin className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg sm:text-xl font-bold text-stone-50">
+                  {selectedLocation.name || 'Selected Field'}
+                </h3>
+                <p className="text-xs sm:text-sm font-mono text-stone-400 mt-0.5">
+                  {selectedLocation.latitude.toFixed(4)}° Latitude,{' '}
+                  {selectedLocation.longitude.toFixed(4)}° Longitude
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(true)}
+                className="inline-flex items-center gap-2.5 bg-stone-800/90 hover:bg-stone-700 text-stone-100 border border-white/10 hover:border-emerald-400/50 px-6 py-3.5 rounded-2xl text-sm font-semibold shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+              >
+                <Bookmark className="w-4 h-4 text-amber-400" />
+                <span>Save This Field</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  handleAskAdvisor(
+                    `Can I plant ${selectedLocation.name || 'this field'} today?`,
+                    true
+                  )
+                }
+                className="inline-flex items-center gap-2.5 bg-gradient-to-r from-emerald-400 via-emerald-500 to-lime-400 hover:from-emerald-300 hover:to-lime-300 text-stone-950 px-7 py-3.5 rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/20 transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <Mic className="w-4 h-4 stroke-[2.4]" />
+                <span>Ask Alexa About This Field</span>
+              </button>
+            </div>
+          </div>
+
+          {savedToast && (
+            <div className="flex items-center gap-2.5 text-sm font-medium text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-5 py-3.5 rounded-2xl w-fit animate-page-reveal">
+              <Check className="w-4 h-4 text-emerald-400" />
+              <span>{savedToast}</span>
+            </div>
+          )}
+        </section>
+
+        {/* ============================================================ */}
+        {/* SCREEN 2: TODAY'S PLANTING GUIDANCE (REVEALED WHEN ASKED)    */}
+        {/* ============================================================ */}
+        <section
+          id="planting-report"
+          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+        >
+          <div className="space-y-3 max-w-2xl">
+            <span className="text-xs font-semibold uppercase tracking-widest text-emerald-400 block">
+              Step 2 &bull; Planting Guidance
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+              Today&apos;s Planting Safety Report
+            </h2>
+            <p className="text-base text-stone-400 leading-relaxed">
+              Clear guidance on tractor steering drift and satellite lock for your selected location.
+            </p>
+          </div>
+
+          <TelemetryCard
+            data={telemetryData}
+            loading={loading}
+            decisionRevealed={decisionRevealed}
+            onAskAlexa={(q) => handleAskAdvisor(q, false)}
+            fieldName={selectedLocation.name}
+          />
+        </section>
+
+        {/* ============================================================ */}
+        {/* SCREEN 3: SOLAR STORM PRACTICE SIMULATOR                     */}
+        {/* ============================================================ */}
+        <section
+          id="storm-simulator"
+          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+        >
+          <div className="space-y-3 max-w-2xl">
+            <span className="text-xs font-semibold uppercase tracking-widest text-amber-400 block">
+              Step 3 &bull; Weather Practice
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+              Test How Solar Storms Affect GPS
+            </h2>
+            <p className="text-base text-stone-400 leading-relaxed">
+              Most days have calm skies. Pick a storm scenario below to preview how tractor auto-steer alerts look and sound during severe solar weather.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {/* Scenario 1: Today's Live Sky */}
+            <button
+              type="button"
+              onClick={() => handleSelectScenario('live')}
+              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+                activeScenario === 'live'
+                  ? 'bg-emerald-950/50 border-emerald-400/70 shadow-2xl shadow-emerald-950/50'
+                  : 'surface-card hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-2xl bg-emerald-500/15 text-emerald-400">
+                  <Sun className="w-7 h-7" />
+                </div>
+                {activeScenario === 'live' && (
+                  <span className="text-xs font-bold text-emerald-300 bg-emerald-950 px-3.5 py-1 rounded-full border border-emerald-500/40">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="font-display text-xl font-bold text-stone-50">
+                  Today&apos;s Live Sky
+                </h3>
+                <p className="text-sm text-stone-400 leading-relaxed">
+                  Uses real-time satellite weather readings for today so you see genuine planting conditions.
+                </p>
+              </div>
+            </button>
+
+            {/* Scenario 2: Moderate Solar Storm */}
+            <button
+              type="button"
+              onClick={() => handleSelectScenario('storm-g2')}
+              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+                activeScenario === 'storm-g2'
+                  ? 'bg-amber-950/50 border-amber-400/70 shadow-2xl shadow-amber-950/50'
+                  : 'surface-card hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 text-amber-400">
+                  <CloudLightning className="w-7 h-7" />
+                </div>
+                {activeScenario === 'storm-g2' && (
+                  <span className="text-xs font-bold text-amber-300 bg-amber-950 px-3.5 py-1 rounded-full border border-amber-500/40">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="font-display text-xl font-bold text-stone-50">
+                  Moderate Solar Storm
+                </h3>
+                <p className="text-sm text-stone-400 leading-relaxed">
+                  Simulates moderate solar interference where GPS precision may wander and require caution.
+                </p>
+              </div>
+            </button>
+
+            {/* Scenario 3: Severe Solar Storm */}
+            <button
+              type="button"
+              onClick={() => handleSelectScenario('storm-g4')}
+              className={`text-left rounded-[2rem] p-8 sm:p-10 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
+                activeScenario === 'storm-g4'
+                  ? 'bg-rose-950/50 border-rose-400/70 shadow-2xl shadow-rose-950/50'
+                  : 'surface-card hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-2xl bg-rose-500/15 text-rose-400">
+                  <AlertOctagon className="w-7 h-7" />
+                </div>
+                {activeScenario === 'storm-g4' && (
+                  <span className="text-xs font-bold text-rose-300 bg-rose-950 px-3.5 py-1 rounded-full border border-rose-500/40">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="font-display text-xl font-bold text-stone-50">
+                  Severe Solar Storm
+                </h3>
+                <p className="text-sm text-stone-400 leading-relaxed">
+                  Simulates strong solar gusts that knock tractor GPS off-row and trigger a stop-planting alert.
+                </p>
+              </div>
+            </button>
           </div>
         </section>
 
-        {/* ========================================================= */}
-        {/* SECTION 3: Amazon DynamoDB Farm Fields Registry           */}
-        {/* ========================================================= */}
-        <section className="flex flex-col space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center space-x-2 mb-1.5">
-                <Database className="w-4 h-4 text-cyan-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
-                  Amazon DynamoDB Cloud Registry
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                Registered Farm Field Acreages
+        {/* ============================================================ */}
+        {/* SCREEN 4: YOUR SAVED FARM FIELDS                             */}
+        {/* ============================================================ */}
+        <section
+          id="saved-fields"
+          className="border-t border-white/8 py-28 sm:py-36 space-y-12"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <span className="text-xs font-semibold uppercase tracking-widest text-emerald-400 block">
+                Step 4 &bull; Quick Access
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+                Your Saved Farm Fields
               </h2>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
-                Click any registered field card to focus the photographic satellite map directly on that property.
+              <p className="text-base text-stone-400 leading-relaxed">
+                Click any saved field to center the satellite map on that farm immediately.
               </p>
             </div>
 
-            <span className="text-xs font-semibold text-cyan-300 bg-cyan-950 border border-cyan-800 px-3.5 py-1.5 rounded-xl">
-              {farmFields.length} Acreages Registered
+            <span className="text-sm font-semibold text-stone-200 bg-stone-900 border border-white/10 px-5 py-2.5 rounded-full">
+              {farmFields.length} Saved Fields
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
             {farmFields.map((farm) => {
               const isSelected =
                 Math.abs(selectedLocation.latitude - farm.latitude) < 0.001 &&
                 Math.abs(selectedLocation.longitude - farm.longitude) < 0.001;
 
               return (
-                <div
+                <button
+                  type="button"
                   key={farm.fieldId}
                   onClick={() => {
                     handleSelectMapLocation({
@@ -493,101 +743,136 @@ export function App() {
                       longitude: farm.longitude,
                       name: farm.name,
                     });
+                    document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={`p-5 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between space-y-3 shadow-md hover:scale-[1.02] ${
+                  className={`text-left rounded-[2rem] p-8 border transition-all duration-300 flex flex-col justify-between space-y-6 hover:-translate-y-1 cursor-pointer ${
                     isSelected
-                      ? 'bg-slate-900 border-cyan-400 shadow-cyan-500/15 ring-2 ring-cyan-500/20'
-                      : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900/60'
+                      ? 'bg-emerald-950/45 border-emerald-400/70 shadow-2xl shadow-emerald-950/40'
+                      : 'surface-card hover:border-white/20'
                   }`}
                 >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-white line-clamp-1">{farm.name}</h4>
-                      <span className="text-xs text-cyan-400 font-medium">Crop: {farm.cropType}</span>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <h3 className="font-display text-xl font-bold text-stone-50">
+                        {farm.name}
+                      </h3>
+                      <span className="inline-block text-xs font-semibold text-amber-300 bg-amber-950/60 border border-amber-500/25 px-3 py-1 rounded-full">
+                        {farm.cropType}
+                      </span>
                     </div>
+
                     <div
-                      className={`w-2.5 h-2.5 rounded-full mt-1 ${
-                        isSelected ? 'bg-cyan-400 ring-4 ring-cyan-500/30' : 'bg-slate-700'
+                      className={`w-3.5 h-3.5 rounded-full mt-1.5 shrink-0 ${
+                        isSelected
+                          ? 'bg-emerald-400 ring-4 ring-emerald-500/25'
+                          : 'bg-stone-700'
                       }`}
                     />
                   </div>
 
-                  <div className="font-mono text-xs text-slate-400 flex items-center justify-between pt-2.5 border-t border-slate-800">
-                    <span className="text-slate-300">{farm.latitude.toFixed(4)}° N</span>
-                    <span className="text-slate-300">{Math.abs(farm.longitude).toFixed(4)}° W</span>
+                  <div className="pt-4 border-t border-white/8 flex items-center justify-between text-xs font-mono text-stone-400">
+                    <span>{farm.latitude.toFixed(3)}° Lat</span>
+                    <span>{farm.longitude.toFixed(3)}° Lon</span>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </section>
-
-        {/* ========================================================= */}
-        {/* SECTION 4: Scientific Principles & Physics Lab            */}
-        {/* ========================================================= */}
-        <section className="flex flex-col space-y-6">
-          <div>
-            <div className="flex items-center space-x-2 mb-1.5">
-              <Layers className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono">
-                Appleton-Hartree Physics Engine
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Physical Science Behind Autonomous Planting Safety
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl font-normal">
-              How solar storms, ionospheric electron density, and baseline gradients cause RTK cycle slips.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
-              <div className="flex items-center space-x-2.5 text-cyan-400">
-                <Cpu className="w-4 h-4 stroke-[2.2]" />
-                <h4 className="font-bold text-sm text-white">Appleton-Hartree Delay</h4>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed font-normal">
-                Computes electromagnetic signal phase velocity delay through free ionospheric electrons using{' '}
-                <code className="text-cyan-300 font-mono font-bold">Δρ = (40.3 · TEC) / f²</code> on the GPS L1 carrier (1575.42 MHz).
-              </p>
-              <span className="text-[11px] font-mono text-slate-500">Autonomous Phase Retardation</span>
-            </div>
-
-            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
-              <div className="flex items-center space-x-2.5 text-purple-400">
-                <Compass className="w-4 h-4 stroke-[2.2]" />
-                <h4 className="font-bold text-sm text-white">Geomagnetic Dipole Coordinate</h4>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed font-normal">
-                Earth's magnetic pole is tilted by 11.5° toward North America (80.5°N, 72.5°W). Northern agricultural basins experience elevated auroral oval particle precipitation.
-              </p>
-              <span className="text-[11px] font-mono text-slate-500">Dipole Transformation</span>
-            </div>
-
-            <div className="glass-panel rounded-2xl p-6 border border-slate-800 flex flex-col justify-between space-y-3 shadow-lg">
-              <div className="flex items-center space-x-2.5 text-amber-400">
-                <MapPin className="w-4 h-4 stroke-[2.2]" />
-                <h4 className="font-bold text-sm text-white">RTK Cycle-Slip Detection</h4>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed font-normal">
-                When spatial gradients exceed 2 mm/km per 12 km baseline, carrier phase integer lock slips. Auto-steer tractors drop from Fixed to Float or Autonomous drift.
-              </p>
-              <span className="text-[11px] font-mono text-slate-500">Differential Scintillation</span>
-            </div>
-          </div>
-        </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/80 py-6 px-6 sm:px-10 lg:px-16 text-xs text-slate-400 font-normal flex flex-wrap items-center justify-between gap-4 mt-16">
-        <div className="flex items-center space-x-2">
-          <span className="text-white font-semibold">🌾 Holdfast Decision Agent</span>
-          <span>•</span>
-          <span>Alexa+ Track, AWS Builder Challenge &amp; Open Source Challenge</span>
+      {/* Save Field Clean Modal */}
+      {saveModalOpen && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveFieldSubmit}
+            className="surface-card-elevated rounded-[2rem] p-8 sm:p-10 max-w-md w-full space-y-6"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="p-3 rounded-2xl bg-emerald-950 border border-emerald-500/30 text-emerald-400">
+                  <Bookmark className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-xl font-bold text-stone-50">
+                    Save Farm Field
+                  </h3>
+                  <p className="text-xs text-stone-400 mt-0.5">
+                    Give this pin a name so you can check it anytime.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                className="text-stone-400 hover:text-stone-200 p-1 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-stone-200 mb-2">
+                  Field Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. West Corn Plot"
+                  value={newFieldName}
+                  onChange={(e) => setNewFieldName(e.target.value)}
+                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3 text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-emerald-400 transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-stone-200 mb-2">
+                  Crop Being Planted
+                </label>
+                <select
+                  value={newFieldCrop}
+                  onChange={(e) => setNewFieldCrop(e.target.value)}
+                  className="w-full bg-[#0E100E] border border-white/15 rounded-2xl px-4 py-3 text-sm text-stone-100 focus:outline-none focus:border-emerald-400 transition-colors"
+                >
+                  <option value="Corn">Corn</option>
+                  <option value="Soybeans">Soybeans</option>
+                  <option value="Wheat">Spring Wheat</option>
+                  <option value="Cotton">Cotton</option>
+                  <option value="Sugar Beets">Sugar Beets</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                className="px-5 py-3 text-sm font-semibold text-stone-400 hover:text-stone-100 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="bg-gradient-to-r from-emerald-400 to-lime-400 hover:from-emerald-300 hover:to-lime-300 text-stone-950 font-bold px-7 py-3 rounded-2xl text-sm shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                Save Field
+              </button>
+            </div>
+          </form>
         </div>
-        <div>
-          <span>MIT License • Autonomous Precision Agriculture</span>
+      )}
+
+      {/* Minimal Warm Footer */}
+      <footer className="border-t border-white/8 py-12 px-6 sm:px-10 lg:px-16 text-sm text-stone-400">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Sprout className="w-4 h-4 text-emerald-400" />
+            <span className="font-display font-bold text-stone-200">Holdfast</span>
+            <span>&mdash; Smart Planting &amp; Tractor GPS Guidance</span>
+          </div>
+          <span>MIT License</span>
         </div>
       </footer>
     </div>
