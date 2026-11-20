@@ -222,10 +222,21 @@ Amazon Hackathon/
         ├── main.tsx              # React application root
         ├── index.css             # Tailwind v4 theme & typography styling
         ├── services/
-        │   └── speech.ts         # Alexa+ Web Speech recognition & TTS engine
+        │   ├── speech.ts         # Alexa+ Web Speech recognition & TTS engine
+        │   └── audioEffects.ts   # Web Audio API synthesizer for tactile UI audio & chimes
         └── components/
-            ├── AlexaRing.tsx     # Animated Alexa+ voice orb & pulsing ring
-            └── FarmMap.tsx       # Google Hybrid satellite Leaflet map
+            ├── Navbar.tsx                # Aerospace mission control navigation bar with live UTC clock
+            ├── AmbientBackground.tsx     # 60fps dynamic solar wind ionospheric particle canvas
+            ├── AlexaVoiceDeck.tsx        # Multi-state voice orb, frequency bars & conversational terminal
+            ├── SatelliteFieldMap.tsx     # Photographic satellite map with HUD crosshairs & GPS detector
+            ├── DriftSpeedometer.tsx      # SVG radial deviation gauge with inch/mm units
+            ├── TelemetryDeck.tsx         # Telemetry deck (Drift, Kp Barometer, TECU, RTK lock)
+            ├── StormSimulator.tsx        # Solar storm simulator with live feed & custom Kp slider
+            ├── FieldRegistry.tsx         # Amazon DynamoDB field & crop portfolio manager
+            ├── PhysicsEngineExplorer.tsx # Cold plasma Appleton-Hartree interactive deep dive
+            ├── NoaaTelemetryInspector.tsx# Verifiable raw SWPC JSON terminal & cURL runner
+            ├── OpeningSplash.tsx         # Smooth aerospace opening sequence
+            └── Footer.tsx                # Hackathon track alignment & open source licensing
 ```
 
 ---
