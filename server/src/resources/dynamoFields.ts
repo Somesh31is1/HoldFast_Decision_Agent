@@ -81,16 +81,33 @@ export async function getFieldById(identifier: string): Promise<FarmField | null
     }
   }
 
-  // 2. Query DynamoDB in AWS
+  // 2. Query DynamoDB in AWS (support both fieldID and fieldId partition key casing)
   try {
-    const command = new GetCommand({
-      TableName: TABLE_NAME,
-      Key: { fieldId: cleanId },
-    });
+    let item: any = null;
+    try {
+      const command = new GetCommand({
+        TableName: TABLE_NAME,
+        Key: { fieldID: cleanId },
+      });
+      const response = await ddbDocClient.send(command);
+      item = response.Item;
+    } catch {
+      const command = new GetCommand({
+        TableName: TABLE_NAME,
+        Key: { fieldId: cleanId },
+      });
+      const response = await ddbDocClient.send(command);
+      item = response.Item;
+    }
 
-    const response = await ddbDocClient.send(command);
-    if (response.Item) {
-      return response.Item as FarmField;
+    if (item) {
+      return {
+        fieldId: item.fieldId || item.fieldID || cleanId,
+        name: item.name || cleanId,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        cropType: item.cropType || 'General Crop',
+      } as FarmField;
     }
   } catch (error) {
     // If table doesn't exist yet or offline, continue gracefully
@@ -111,10 +128,18 @@ export async function listAllFields(): Promise<FarmField[]> {
     const response = await ddbDocClient.send(command);
     if (response.Items && response.Items.length > 0) {
       // Merge with in-memory fields so freshly added fields show up
-      const dbFields = response.Items as FarmField[];
       const combined = { ...IN_MEMORY_FIELDS };
-      for (const f of dbFields) {
-        combined[f.fieldId] = f;
+      for (const raw of response.Items as any[]) {
+        const id = raw.fieldId || raw.fieldID;
+        if (!id) continue;
+        const normalizedField: FarmField = {
+          fieldId: id,
+          name: raw.name || id,
+          latitude: raw.latitude,
+          longitude: raw.longitude,
+          cropType: raw.cropType || 'General Crop',
+        };
+        combined[id] = normalizedField;
       }
       return Object.values(combined);
     }
@@ -147,11 +172,15 @@ export async function saveField(field: {
   // Always save in-memory for instant retrieval
   IN_MEMORY_FIELDS[fieldId] = fullField;
 
-  // Attempt to persist to AWS DynamoDB
+  // Attempt to persist to AWS DynamoDB (stores both fieldID and fieldId for maximum compatibility)
   try {
     const command = new PutCommand({
       TableName: TABLE_NAME,
-      Item: fullField,
+      Item: {
+        ...fullField,
+        fieldID: fieldId,
+        fieldId: fieldId,
+      },
     });
     await ddbDocClient.send(command);
     console.log(`✅ Saved field '${fullField.name}' to DynamoDB table '${TABLE_NAME}'.`);
