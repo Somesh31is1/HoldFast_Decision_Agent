@@ -18,3 +18,15 @@ export function hashPassword(password: string): string {
 
 
 }
+
+//Create, verify passwords
+
+export function verifyPassword(password: string, storedValue: string): boolean {
+  const [salt, originalHash] = storedValue.split(':');
+  if (!salt || !originalHash) return false;
+  const derivedBuffer = crypto.scryptSync(password, salt, 64);
+  const originalBuffer = Buffer.from(originalHash, 'hex');
+  if (derivedBuffer.length !== originalBuffer.length) return false;
+
+  return crypto.timingSafeEqual(derivedBuffer, originalBuffer);
+}
