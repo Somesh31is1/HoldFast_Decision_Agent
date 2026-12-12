@@ -33,7 +33,7 @@ export function verifyPassword(password: string, storedValue: string): boolean {
 
 //Signed login token create
 
-export function createToken(username: string, password: string): string {
+export function createToken(email: string, username: string): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const payloadData: AuthTokenPayload = {
     email,
