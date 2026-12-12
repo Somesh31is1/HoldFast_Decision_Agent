@@ -23,3 +23,26 @@ export interface FarmerRecord {
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
+
+
+//Farmer Registration
+
+export async function registerFarmer(input: {
+  username?: string;
+  email?: string;
+  password?: string;
+}) {
+  const username = input.username?.trim() || '';
+  const email = normalizeEmail(input.email || '');
+  const password = input.password || '';
+
+  if (username.length < 2) {
+    throw new Error('Username must be atleast 2 characters long');
+  }
+  if (!email.includes('@') || !email.includes('.')) {
+    throw new Error('Please enter a valid email address');
+  }
+  if (password.length < 6) {
+    throw new Error('Password must be atleast 6 characters long');
+  }
+}
