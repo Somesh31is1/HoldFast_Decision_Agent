@@ -46,3 +46,4 @@ export async function registerFarmer(input: {
     throw new Error('Password must be atleast 6 characters long');
   }
 }
+
