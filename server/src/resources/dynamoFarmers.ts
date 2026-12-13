@@ -20,6 +20,16 @@ export interface FarmerRecord {
   createdAt: string;
 }
 
+export interface FarmerRecord {
+  email: string;
+  username: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+const IN_MEMORY_FARMERS: Record<string, FarmerRecord> = {};   // ◄── Add this line
+
+
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -45,28 +55,58 @@ export async function registerFarmer(input: {
   if (password.length < 6) {
     throw new Error('Password must be atleast 6 characters long');
   }
-}
 
-//Duplicate Email Check
-let existing: FarmerRecord | undefined = IN_MEMORY_FARMERS[email];
-if (!existing) {
+
+  //Duplicate Email Check
+  let existing: FarmerRecord | undefined = IN_MEMORY_FARMERS[email];
+  if (!existing) {
+    try {
+      const res = await ddbDocClient.send(
+        new GetCommand({
+          TableName: FARMERS_TABLE,
+          Key: { email },
+        })
+      );
+      existing = res.Item as FarmerRecord | undefined;
+    } catch {
+      // Offline / table fallback handled in memory
+    }
+  }
+
+  if (existing) {
+    throw new Error('An account with this email already exists. Please log in.');
+  }
+
+  //Register farmer and create auth token
+
+  const newFarmer: FarmerRecord = {
+    email,
+    username,
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString(),
+  };
+
+  IN_MEMORY_FARMERS[email] = newFarmer;
+
   try {
-    const res = await ddbDocClient.send(
-      new GetCommand({
+    await ddbDocClient.send(
+      new PutCommand({
         TableName: FARMERS_TABLE,
-        Key: { email },
+        Item: newFarmer,
       })
     );
-    existing = res.Item as FarmerRecord | undefined;
-  } catch {
-    // Offline / table fallback handled in memory
+    console.log(`✅ Registered farmer '${username}' (${email}) in DynamoDB.`);
+  } catch (err) {
+    console.warn(`ℹ️ DynamoDB offline for HoldfastFarmers, stored in memory:`, (err as Error).message);
   }
+
+  const token = createToken(newFarmer.email, newFarmer.username);
+  return {
+    token,
+    farmer: {
+      email: newFarmer.email,
+      username: newFarmer.username,
+    },
+  };
 }
-
-if (existing) {
-  throw new Error('An account with this email already exists. Please log in.');
-}
-
-
-
 
