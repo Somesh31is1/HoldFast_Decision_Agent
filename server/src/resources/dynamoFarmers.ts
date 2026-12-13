@@ -110,3 +110,38 @@ export async function registerFarmer(input: {
   };
 }
 
+//Logging in existing farmer
+
+export async function loginFarmer(input: { email?: string, password?: string }) {
+  const email = normalizeEmail(input.email || '');
+  const password = input.password || '';
+  if (!email || !password) {
+    throw new Error('Email and Password are required');
+  }
+  let farmer: FarmerRecord | undefined;
+
+  try {
+    const res = await ddbDocClient.send(
+      new GetCommand({
+        TableName: FARMERS_TABLE,
+        Key: { email },
+      })
+    );
+    farmer = res.Item as FarmerRecord | undefined;
+  }
+  catch {
+    //Fallback
+  }
+  if (!farmer || !verifyPassword(password, farmer.passwordHash)) {
+    throw new Error('Invalid email or password');
+
+  }
+  const token = createToken(farmer.email, farmer.username);
+  return {
+    token,
+    farmer: {
+      email: farmer.email,
+      username: farmer.username,
+    },
+  };
+}
