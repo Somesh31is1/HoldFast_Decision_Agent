@@ -47,3 +47,26 @@ export async function registerFarmer(input: {
   }
 }
 
+//Duplicate Email Check
+let existing: FarmerRecord | undefined = IN_MEMORY_FARMERS[email];
+if (!existing) {
+  try {
+    const res = await ddbDocClient.send(
+      new GetCommand({
+        TableName: FARMERS_TABLE,
+        Key: { email },
+      })
+    );
+    existing = res.Item as FarmerRecord | undefined;
+  } catch {
+    // Offline / table fallback handled in memory
+  }
+}
+
+if (existing) {
+  throw new Error('An account with this email already exists. Please log in.');
+}
+
+
+
+
