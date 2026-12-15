@@ -6,6 +6,8 @@ import {
   saveField,
 } from './resources/dynamoFields.js';
 import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
+import { registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
+import { verifyToken } from './auth/cryptoUtils.js';
 
 /**
  * Standard CORS headers so our frontend web app can call this API
@@ -49,6 +51,15 @@ async function assessFieldRequest(body: any) {
 }
 
 /**
+ * Extracts and verifies the logged-in farmer from the Authorization header
+ */
+function getAuthenticatedFarmer(event: any) {
+  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  return token ? verifyToken(token) : null;
+}
+
+/**
  * AWS Lambda Handler (supports API Gateway HTTP API v2 & REST API v1)
  */
 export async function handler(event: any) {
@@ -85,7 +96,24 @@ export async function handler(event: any) {
       };
     }
 
-    // 3. List farm fields: GET /fields
+    // 3. Verify existing farmer login session: GET /auth/me
+    if (method === 'GET' && path === '/auth/me') {
+      const user = getAuthenticatedFarmer(event);
+      if (!user) {
+        return {
+          statusCode: 401,
+          headers: CORS_HEADERS,
+          body: JSON.stringify({ error: 'Unauthorized' }),
+        };
+      }
+      return {
+        statusCode: 200,
+        headers: CORS_HEADERS,
+        body: JSON.stringify({ farmer: { email: user.email, username: user.username } }),
+      };
+    }
+
+    // 4. List farm fields: GET /fields
     if (method === 'GET' && path === '/fields') {
       const fields = await listAllFields();
       return {
@@ -101,11 +129,30 @@ export async function handler(event: any) {
       body = event.isBase64Encoded
         ? JSON.parse(Buffer.from(event.body, 'base64').toString('utf8'))
         : typeof event.body === 'string'
-        ? JSON.parse(event.body)
-        : event.body;
+          ? JSON.parse(event.body)
+          : event.body;
     }
 
-    // 4. Smart Root Dispatcher for direct POST to /default/holdfast-mcp
+    // 5. Farmer Auth Routes: POST /auth/signup & POST /auth/login (also works via POST / with body.action)
+    if (method === 'POST' && (path === '/auth/signup' || (path === '/' && body.action === 'auth-signup'))) {
+      try {
+        const data = await registerFarmer(body);
+        return { statusCode: 201, headers: CORS_HEADERS, body: JSON.stringify(data) };
+      } catch (err: any) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+      }
+    }
+
+    if (method === 'POST' && (path === '/auth/login' || (path === '/' && body.action === 'auth-login'))) {
+      try {
+        const data = await loginFarmer(body);
+        return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(data) };
+      } catch (err: any) {
+        return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+      }
+    }
+
+    // 6. Smart Root Dispatcher for direct POST to /default/holdfast-mcp
     if (method === 'POST' && path === '/') {
       if (body.action === 'save-field') {
         const saved = await saveField(body);
@@ -125,7 +172,7 @@ export async function handler(event: any) {
       }
     }
 
-    // 5. Direct Map Pin Planting Check: POST /check-planting
+    // 7. Direct Map Pin Planting Check: POST /check-planting
     if (method === 'POST' && path === '/check-planting') {
       const payload = await assessFieldRequest(body);
       return {
@@ -135,7 +182,7 @@ export async function handler(event: any) {
       };
     }
 
-    // 6. AI Voice Advisor: POST /ask
+    // 8. AI Voice Advisor: POST /ask
     if (method === 'POST' && path === '/ask') {
       const query = body.query || 'Can I plant the North field today?';
       const result = await askHoldfastAdvisor(query, body.context);
@@ -147,7 +194,7 @@ export async function handler(event: any) {
       };
     }
 
-    // 7. Save Farm Field: POST /save-field
+    // 9. Save Farm Field: POST /save-field
     if (method === 'POST' && path === '/save-field') {
       const saved = await saveField(body);
       return {
