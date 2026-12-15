@@ -12,6 +12,8 @@ import {
   resolveFieldOrCoordinates,
 } from './resources/dynamoFields.js';
 import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
+import { registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
+import { verifyToken } from './auth/cryptoUtils.js';
 
 dotenv.config();
 
@@ -144,23 +146,27 @@ mcpServer.tool(
 );
 
 // ==============================================================
-// 6. STREAMABLE HTTP TRANSPORT (SSE + REST SERVER)
+// HTTP HELPER UTILITIES
 // ==============================================================
-let sseTransport: SSEServerTransport | null = null;
+function readJsonBody(req: http.IncomingMessage): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
 
-export const server = http.createServer(async (req, res) => {
-  // Set CORS headers so web apps and local tools can communicate
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(200);
-    res.end();
-    return;
-  }
-
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+function sendJson(res: http.ServerResponse, statusCode: number, data: unknown) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+}
 
 async function assessPayload(payload: any) {
   const field = await resolveFieldOrCoordinates(
@@ -190,103 +196,144 @@ async function assessPayload(payload: any) {
   return { weather, assessment };
 }
 
+// ==============================================================
+// 6. STREAMABLE HTTP TRANSPORT (SSE + REST SERVER)
+// ==============================================================
+let sseTransport: SSEServerTransport | null = null;
+
+export const server = http.createServer(async (req, res) => {
+  // Set CORS headers so web apps and local tools can communicate
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
   // Endpoint A: Health check
   if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', server: 'holdfast-mcp', port: PORT }));
+    sendJson(res, 200, { status: 'ok', server: 'holdfast-mcp', port: PORT });
+    return;
+  }
+
+  // Endpoint A2: Verify existing farmer login session (GET /auth/me)
+  if (req.method === 'GET' && url.pathname === '/auth/me') {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const user = token ? verifyToken(token) : null;
+    if (!user) {
+      sendJson(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    sendJson(res, 200, { farmer: { email: user.email, username: user.username } });
     return;
   }
 
   // Endpoint B: List all fields (used by Google Maps UI)
   if (req.method === 'GET' && url.pathname === '/fields') {
     const fields = await listAllFields();
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(fields));
+    sendJson(res, 200, fields);
+    return;
+  }
+
+  // Auth Endpoints: POST /auth/signup and POST /auth/login
+  if (req.method === 'POST' && url.pathname === '/auth/signup') {
+    try {
+      const payload = await readJsonBody(req);
+      const data = await registerFarmer(payload);
+      sendJson(res, 201, data);
+    } catch (err: any) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/auth/login') {
+    try {
+      const payload = await readJsonBody(req);
+      const data = await loginFarmer(payload);
+      sendJson(res, 200, data);
+    } catch (err: any) {
+      sendJson(res, 401, { error: err.message });
+    }
     return;
   }
 
   // Endpoint C0: Unified root dispatcher matching Lambda POST /
   if (req.method === 'POST' && url.pathname === '/') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', async () => {
-      try {
-        const payload = body ? JSON.parse(body) : {};
-        if (payload.action === 'save-field') {
-          const saved = await saveField(payload);
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: true, field: saved }));
-          return;
-        }
-        if (payload.query) {
-          const advisorResult = await askHoldfastAdvisor(payload.query, payload.context);
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(advisorResult));
-          return;
-        }
-        const assessmentResult = await assessPayload(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(assessmentResult));
-      } catch (err: any) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
+    try {
+      const payload = await readJsonBody(req);
+      if (payload.action === 'auth-signup') {
+        const data = await registerFarmer(payload);
+        sendJson(res, 201, data);
+        return;
       }
-    });
+      if (payload.action === 'auth-login') {
+        try {
+          const data = await loginFarmer(payload);
+          sendJson(res, 200, data);
+        } catch (err: any) {
+          sendJson(res, 401, { error: err.message });
+        }
+        return;
+      }
+      if (payload.action === 'save-field') {
+        const saved = await saveField(payload);
+        sendJson(res, 200, { success: true, field: saved });
+        return;
+      }
+      if (payload.query) {
+        const advisorResult = await askHoldfastAdvisor(payload.query, payload.context);
+        sendJson(res, 200, advisorResult);
+        return;
+      }
+      const assessmentResult = await assessPayload(payload);
+      sendJson(res, 200, assessmentResult);
+    } catch (err: any) {
+      sendJson(res, 400, { error: err.message });
+    }
     return;
   }
 
   // Endpoint C1: Save farm field
   if (req.method === 'POST' && url.pathname === '/save-field') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', async () => {
-      try {
-        const payload = body ? JSON.parse(body) : {};
-        const saved = await saveField(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, field: saved }));
-      } catch (err: any) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
-      }
-    });
+    try {
+      const payload = await readJsonBody(req);
+      const saved = await saveField(payload);
+      sendJson(res, 200, { success: true, field: saved });
+    } catch (err: any) {
+      sendJson(res, 400, { error: err.message });
+    }
     return;
   }
 
   // Endpoint C: Direct planting check (used by Google Maps Pin Clicks)
   if (req.method === 'POST' && url.pathname === '/check-planting') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', async () => {
-      try {
-        const payload = body ? JSON.parse(body) : {};
-        const result = await assessPayload(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-      } catch (err: any) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
-      }
-    });
+    try {
+      const payload = await readJsonBody(req);
+      const result = await assessPayload(payload);
+      sendJson(res, 200, result);
+    } catch (err: any) {
+      sendJson(res, 400, { error: err.message });
+    }
     return;
   }
 
   // Endpoint D: AI Advisor / Voice Assistant (/ask)
   if (req.method === 'POST' && url.pathname === '/ask') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', async () => {
-      try {
-        const payload = body ? JSON.parse(body) : {};
-        const query = payload.query || 'Can I plant the North field today?';
-        const advisorResult = await askHoldfastAdvisor(query, payload.context);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(advisorResult));
-      } catch (err: any) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
-      }
-    });
+    try {
+      const payload = await readJsonBody(req);
+      const query = payload.query || 'Can I plant the North field today?';
+      const advisorResult = await askHoldfastAdvisor(query, payload.context);
+      sendJson(res, 200, advisorResult);
+    } catch (err: any) {
+      sendJson(res, 500, { error: err.message });
+    }
     return;
   }
 
@@ -300,8 +347,7 @@ async function assessPayload(payload: any) {
   // Endpoint E: MCP Streamable HTTP - Receive Messages from Alexa
   if (req.method === 'POST' && url.pathname === '/messages') {
     if (!sseTransport) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'SSE connection not established yet. Connect to /sse first.' }));
+      sendJson(res, 400, { error: 'SSE connection not established yet. Connect to /sse first.' });
       return;
     }
     await sseTransport.handlePostMessage(req, res);
@@ -309,8 +355,7 @@ async function assessPayload(payload: any) {
   }
 
   // 404 for unknown endpoints
-  res.writeHead(404, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: 'Endpoint not found' }));
+  sendJson(res, 404, { error: 'Endpoint not found' });
 });
 
 // Helper to start server
