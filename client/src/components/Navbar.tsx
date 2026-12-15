@@ -9,17 +9,26 @@ import {
   Radio,
   Clock,
   Sparkles,
+  LogIn,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { isAudioEnabled, setAudioEnabled, playUiClick } from '../services/audioEffects.js';
+import { type FarmerProfile } from '../services/authService.js';
+import { type AuthModalMode } from './FarmerAuthModal.js';
 
 interface NavbarProps {
   liveConnected: boolean;
   onEmergencyCheck: () => void;
+  farmer: FarmerProfile | null;
+  onOpenAuth: (mode: AuthModalMode) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   liveConnected,
   onEmergencyCheck,
+  farmer,
+  onOpenAuth,
 }) => {
   const [utcTime, setUtcTime] = useState<string>('');
   const [soundOn, setSoundOn] = useState<boolean>(true);
@@ -78,7 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </a>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-xs font-semibold text-stone-300 uppercase tracking-wider">
+        <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-xs font-semibold text-stone-300 uppercase tracking-wider">
           <a
             href="#mission-control"
             onClick={() => playUiClick()}
@@ -124,9 +133,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         {/* Live Telemetry Tickers & Controls */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden md:flex items-center gap-2.5">
           {/* UTC Clock */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 border border-white/8 text-xs font-mono text-stone-300 shadow-inner">
+          <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 border border-white/8 text-xs font-mono text-stone-300 shadow-inner">
             <Clock className="w-3.5 h-3.5 text-cyan-400" />
             <span>{utcTime || '00:00:00 UTC'}</span>
           </div>
@@ -158,6 +167,35 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </button>
 
+          {/* Farmer Auth / Operator Session Button */}
+          {farmer ? (
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick();
+                onOpenAuth('login');
+              }}
+              aria-label={`Open operator profile for ${farmer.username}`}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/35 text-emerald-200 text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer"
+              title={`Signed in as ${farmer.email}`}
+            >
+              <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="max-w-[110px] truncate">{farmer.username}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick();
+                onOpenAuth('login');
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-white/12 hover:border-emerald-500/40 text-stone-200 hover:text-emerald-300 text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Farmer Login</span>
+            </button>
+          )}
+
           {/* Direct Emergency Check Button */}
           <button
             type="button"
@@ -176,8 +214,24 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex md:hidden items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              playUiClick();
+              onOpenAuth('login');
+            }}
+            aria-label={farmer ? `Open operator profile for ${farmer.username}` : 'Open farmer login'}
+            className={`p-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+              farmer
+                ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-300'
+                : 'bg-stone-900 border-white/10 text-stone-300'
+            }`}
+          >
+            {farmer ? <UserCheck className="w-4 h-4 text-emerald-400" /> : <LogIn className="w-4 h-4 text-emerald-400" />}
+          </button>
+          <button
+            type="button"
             onClick={handleToggleSound}
-            className="p-2 rounded-xl bg-stone-900 border border-white/10 text-stone-300"
+            aria-label={soundOn ? 'Disable UI sound effects' : 'Enable UI sound effects'}
+            className="p-2 rounded-xl bg-stone-900 border border-white/10 text-stone-300 cursor-pointer"
           >
             {soundOn ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-stone-500" />}
           </button>
@@ -265,6 +319,54 @@ export const Navbar: React.FC<NavbarProps> = ({
             </a>
           </div>
 
+          {/* Mobile Farmer Auth Actions */}
+          <div className="pt-2 border-t border-white/10">
+            {farmer ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  playUiClick();
+                  onOpenAuth('login');
+                }}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-emerald-200 text-xs font-semibold cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Operator: {farmer.username}</span>
+                </span>
+                <span className="font-mono text-[11px] text-emerald-400">Session</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    playUiClick();
+                    onOpenAuth('login');
+                  }}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-stone-900 border border-white/12 text-stone-200 text-xs font-semibold cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4 text-emerald-400" />
+                  <span>Farmer Login</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    playUiClick();
+                    onOpenAuth('signup');
+                  }}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/35 text-emerald-300 text-xs font-semibold cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4 text-emerald-400" />
+                  <span>Register</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -272,7 +374,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               playUiClick();
               onEmergencyCheck();
             }}
-            className="w-full mt-4 flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 text-stone-950 font-bold py-3 rounded-xl text-sm"
+            className="w-full mt-4 flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 text-stone-950 font-bold py-3 rounded-xl text-sm cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 stroke-[2.4]" />
             <span>Check Planting Viability</span>

@@ -20,14 +20,7 @@ export interface FarmerRecord {
   createdAt: string;
 }
 
-export interface FarmerRecord {
-  email: string;
-  username: string;
-  passwordHash: string;
-  createdAt: string;
-}
-
-const IN_MEMORY_FARMERS: Record<string, FarmerRecord> = {};   // ◄── Add this line
+const IN_MEMORY_FARMERS: Record<string, FarmerRecord> = {};
 
 
 function normalizeEmail(email: string): string {
@@ -128,10 +121,14 @@ export async function loginFarmer(input: { email?: string, password?: string }) 
       })
     );
     farmer = res.Item as FarmerRecord | undefined;
+  } catch {
+    // Offline / table fallback handled in memory
   }
-  catch {
-    //Fallback
+
+  if (!farmer) {
+    farmer = IN_MEMORY_FARMERS[email];
   }
+
   if (!farmer || !verifyPassword(password, farmer.passwordHash)) {
     throw new Error('Invalid email or password');
 

@@ -25,14 +25,30 @@ import {
 import {
   DEFAULT_API_URL,
   CLOUD_AWS_URL,
+  LOCAL_API_URL,
   PRESET_FARMS,
   type FarmLocation,
 } from './config.js';
+import {
+  FarmerAuthModal,
+  type AuthModalMode,
+} from './components/FarmerAuthModal.js';
+import {
+  clearAuthSession,
+  getStoredFarmer,
+  getStoredToken,
+  verifyFarmerSession,
+  type AuthResponse,
+  type FarmerProfile,
+} from './services/authService.js';
 import {
   MapPin,
   Bookmark,
   Sparkles,
   Radio,
+  ShieldCheck,
+  LogIn,
+  UserPlus,
 } from 'lucide-react';
 
 // Generates natural spoken advice for text-to-speech fallback
@@ -258,6 +274,28 @@ export function App() {
   // Saved Fields list (loaded from DynamoDB or local fallback)
   const [farmFields, setFarmFields] = useState<FarmLocation[]>(PRESET_FARMS);
 
+  // Farmer Authentication State (verified against /auth/me on startup)
+  const [farmer, setFarmer] = useState<FarmerProfile | null>(() => getStoredFarmer());
+  const [authToken, setAuthToken] = useState<string | null>(() => getStoredToken());
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+
+  const handleOpenAuth = useCallback((mode: AuthModalMode = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleAuthSuccess = useCallback((auth: AuthResponse) => {
+    setAuthToken(auth.token);
+    setFarmer(auth.farmer);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    clearAuthSession();
+    setAuthToken(null);
+    setFarmer(null);
+  }, []);
+
   // Stop mic and audio on unmount
   useEffect(() => {
     return () => {
@@ -303,12 +341,11 @@ export function App() {
       let resolvedEndpoint = apiUrl;
       let isOnline = false;
 
-      // 1. Check primary /api proxy
+      // 1. Check primary /api proxy, then Cloud AWS, then Local Node Server
       try {
         const res = await fetch(resolvedEndpoint, { method: 'GET' });
         isOnline = res.ok;
       } catch {
-        // Fallback directly to AWS Cloud endpoint
         try {
           const cloudRes = await fetch(CLOUD_AWS_URL, { method: 'GET' });
           if (cloudRes.ok) {
@@ -316,7 +353,29 @@ export function App() {
             isOnline = true;
           }
         } catch {
-          isOnline = false;
+          try {
+            const localRes = await fetch(`${LOCAL_API_URL}/health`, { method: 'GET' });
+            if (localRes.ok) {
+              resolvedEndpoint = LOCAL_API_URL;
+              isOnline = true;
+            }
+          } catch {
+            isOnline = false;
+          }
+        }
+      }
+
+      // 1b. Verify stored farmer JWT session via GET /auth/me
+      const storedToken = getStoredToken();
+      if (storedToken) {
+        const session = await verifyFarmerSession(resolvedEndpoint, storedToken);
+        if (!active) return;
+        if (session.status === 'authenticated') {
+          setFarmer(session.farmer);
+          setAuthToken(storedToken);
+        } else if (session.status === 'unauthorized') {
+          setFarmer(null);
+          setAuthToken(null);
         }
       }
 
@@ -582,7 +641,10 @@ export function App() {
     try {
       await fetch(apiUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({
           action: 'save-field',
           name: field.name,
@@ -617,11 +679,29 @@ export function App() {
       {/* 3. Luxury Navigation Bar */}
       <Navbar
         liveConnected={liveConnected}
+        farmer={farmer}
+        onOpenAuth={handleOpenAuth}
         onEmergencyCheck={() => {
           document.getElementById('telemetry-deck')?.scrollIntoView({ behavior: 'smooth' });
           void handleAskAdvisor(`Can I plant ${selectedLocation.name || 'this field'} today?`, true);
         }}
       />
+
+      {/* Farmer Registration & Login Modal */}
+      {authModalOpen && (
+        <FarmerAuthModal
+          key={authModalMode}
+          isOpen={authModalOpen}
+          initialMode={authModalMode}
+          apiUrl={apiUrl}
+          currentFarmer={farmer}
+          authToken={authToken}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={handleLogout}
+          onSessionVerified={(verifiedFarmer) => setFarmer(verifiedFarmer)}
+        />
+      )}
 
       {/* 4. Main Content Container */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-24 z-10">
@@ -648,10 +728,51 @@ export function App() {
               </p>
             </div>
 
-            {/* Quick Status Tag */}
-            <div className="flex items-center gap-2.5 px-4 py-2 rounded-2xl glass-panel border border-white/10 text-xs font-mono text-stone-300">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping-slow" />
-              <span>Real-Time NOAA Magnetometer Feed Active</span>
+            {/* Quick Status & Farmer Portal Strip */}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2.5 px-4 py-2 rounded-2xl glass-panel border border-white/10 text-xs font-mono text-stone-300">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping-slow" />
+                <span>Real-Time NOAA Magnetometer Feed Active</span>
+              </div>
+
+              {farmer ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick();
+                    handleOpenAuth('login');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/35 text-xs font-mono text-emerald-200 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Operator: {farmer.username}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiClick();
+                      handleOpenAuth('login');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl glass-panel border border-white/12 hover:border-emerald-500/40 text-xs font-semibold text-stone-200 hover:text-emerald-300 transition-colors cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Sign In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiClick();
+                      handleOpenAuth('signup');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-emerald-500/20 to-lime-400/20 hover:from-emerald-500/30 hover:to-lime-400/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition-colors cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Register Farmer</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
