@@ -134,14 +134,14 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
   ): AuthFieldErrors => {
     return mode === 'signup'
       ? validateSignupInput({
-          username: nextUsername,
-          email: nextEmail,
-          password: nextPassword,
-        })
+        username: nextUsername,
+        email: nextEmail,
+        password: nextPassword,
+      })
       : validateLoginInput({
-          email: nextEmail,
-          password: nextPassword,
-        });
+        email: nextEmail,
+        password: nextPassword,
+      });
   };
 
   const handleFieldBlur = (field: 'username' | 'email' | 'password') => {
@@ -496,11 +496,10 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                   role="tab"
                   aria-selected={mode === 'login'}
                   onClick={() => switchMode('login')}
-                  className={`py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer ${
-                    mode === 'login'
+                  className={`py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer ${mode === 'login'
                       ? 'bg-gradient-to-r from-emerald-500 to-lime-400 text-stone-950 shadow-lg shadow-emerald-500/20'
                       : 'text-stone-300 hover:text-white'
-                  }`}
+                    }`}
                 >
                   Farmer Login
                 </button>
@@ -509,11 +508,10 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                   role="tab"
                   aria-selected={mode === 'signup'}
                   onClick={() => switchMode('signup')}
-                  className={`py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer ${
-                    mode === 'signup'
+                  className={`py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer ${mode === 'signup'
                       ? 'bg-gradient-to-r from-emerald-500 to-lime-400 text-stone-950 shadow-lg shadow-emerald-500/20'
                       : 'text-stone-300 hover:text-white'
-                  }`}
+                    }`}
                 >
                   Register Farm
                 </button>
@@ -629,221 +627,212 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                   </div>
                 ) : (
                   <>
-                {/* Username (Registration only) */}
-                {mode === 'signup' && (
-                  <div>
-                    <label
-                      htmlFor="farmer-username"
-                      className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
-                    >
-                      Farmer / Operator Name
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        ref={firstInputRef}
-                        id="farmer-username"
-                        name="username"
-                        type="text"
-                        autoComplete="username"
-                        required
-                        value={username}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setUsername(val);
-                          if (touched.username) {
-                            setFieldErrors(runValidation(val, email, password));
-                          }
-                        }}
-                        onBlur={() => handleFieldBlur('username')}
-                        placeholder="e.g. Somesh Patil"
-                        aria-invalid={Boolean(touched.username && fieldErrors.username)}
-                        aria-describedby="farmer-username-help"
-                        className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${
-                          touched.username && fieldErrors.username
-                            ? 'border-rose-500/60 focus-visible:ring-rose-400'
-                            : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
-                        }`}
-                      />
+                    {/* Username (Registration only) */}
+                    {mode === 'signup' && (
+                      <div>
+                        <label
+                          htmlFor="farmer-username"
+                          className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
+                        >
+                          Farmer / Operator Name
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            ref={firstInputRef}
+                            id="farmer-username"
+                            name="username"
+                            type="text"
+                            autoComplete="username"
+                            required
+                            value={username}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setUsername(val);
+                              if (touched.username) {
+                                setFieldErrors(runValidation(val, email, password));
+                              }
+                            }}
+                            onBlur={() => handleFieldBlur('username')}
+                            placeholder="e.g. Somesh Patil"
+                            aria-invalid={Boolean(touched.username && fieldErrors.username)}
+                            aria-describedby="farmer-username-help"
+                            className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${touched.username && fieldErrors.username
+                                ? 'border-rose-500/60 focus-visible:ring-rose-400'
+                                : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
+                              }`}
+                          />
+                        </div>
+                        <p
+                          id="farmer-username-help"
+                          className={`mt-1.5 text-xs ${touched.username && fieldErrors.username
+                              ? 'text-rose-400'
+                              : 'text-stone-400'
+                            }`}
+                        >
+                          {touched.username && fieldErrors.username
+                            ? fieldErrors.username
+                            : 'Minimum 2 characters. Displayed on your Holdfast operator badge.'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Email */}
+                    <div>
+                      <label
+                        htmlFor="farmer-email"
+                        className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
+                      >
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={mode === 'login' ? firstInputRef : undefined}
+                          id="farmer-email"
+                          name="email"
+                          type="email"
+                          autoComplete="email"
+                          required
+                          value={email}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEmail(val);
+                            if (touched.email) {
+                              setFieldErrors(runValidation(username, val, password));
+                            }
+                          }}
+                          onBlur={() => handleFieldBlur('email')}
+                          placeholder="farmer@holdfast-ag.com"
+                          aria-invalid={Boolean(touched.email && fieldErrors.email)}
+                          aria-describedby="farmer-email-help"
+                          className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${touched.email && fieldErrors.email
+                              ? 'border-rose-500/60 focus-visible:ring-rose-400'
+                              : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
+                            }`}
+                        />
+                      </div>
+                      <p
+                        id="farmer-email-help"
+                        className={`mt-1.5 text-xs ${touched.email && fieldErrors.email
+                            ? 'text-rose-400'
+                            : 'text-stone-400'
+                          }`}
+                      >
+                        {touched.email && fieldErrors.email
+                          ? fieldErrors.email
+                          : 'Normalized automatically to lowercase as your DynamoDB key.'}
+                      </p>
                     </div>
-                    <p
-                      id="farmer-username-help"
-                      className={`mt-1.5 text-xs ${
-                        touched.username && fieldErrors.username
-                          ? 'text-rose-400'
-                          : 'text-stone-400'
-                      }`}
-                    >
-                      {touched.username && fieldErrors.username
-                        ? fieldErrors.username
-                        : 'Minimum 2 characters. Displayed on your Holdfast operator badge.'}
-                    </p>
-                  </div>
-                )}
 
-                {/* Email */}
-                <div>
-                  <label
-                    htmlFor="farmer-email"
-                    className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
-                  >
-                    Email Address
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      ref={mode === 'login' ? firstInputRef : undefined}
-                      id="farmer-email"
-                      name="email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      value={email}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEmail(val);
-                        if (touched.email) {
-                          setFieldErrors(runValidation(username, val, password));
-                        }
-                      }}
-                      onBlur={() => handleFieldBlur('email')}
-                      placeholder="farmer@holdfast-ag.com"
-                      aria-invalid={Boolean(touched.email && fieldErrors.email)}
-                      aria-describedby="farmer-email-help"
-                      className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${
-                        touched.email && fieldErrors.email
-                          ? 'border-rose-500/60 focus-visible:ring-rose-400'
-                          : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
-                      }`}
-                    />
-                  </div>
-                  <p
-                    id="farmer-email-help"
-                    className={`mt-1.5 text-xs ${
-                      touched.email && fieldErrors.email
-                        ? 'text-rose-400'
-                        : 'text-stone-400'
-                    }`}
-                  >
-                    {touched.email && fieldErrors.email
-                      ? fieldErrors.email
-                      : 'Normalized automatically to lowercase as your DynamoDB key.'}
-                  </p>
-                </div>
+                    {/* Password */}
+                    <div>
+                      <label
+                        htmlFor="farmer-password"
+                        className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
+                      >
+                        Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="farmer-password"
+                          name="password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                          required
+                          value={password}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPassword(val);
+                            if (touched.password) {
+                              setFieldErrors(runValidation(username, email, val));
+                            }
+                          }}
+                          onBlur={() => handleFieldBlur('password')}
+                          placeholder={
+                            mode === 'signup'
+                              ? 'Create at least 6 characters'
+                              : 'Enter your operator password'
+                          }
+                          aria-invalid={Boolean(touched.password && fieldErrors.password)}
+                          aria-describedby="farmer-password-help"
+                          className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-12 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${touched.password && fieldErrors.password
+                              ? 'border-rose-500/60 focus-visible:ring-rose-400'
+                              : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
+                            }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiClick();
+                            setShowPassword((prev) => !prev);
+                          }}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-stone-400 hover:text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      <p
+                        id="farmer-password-help"
+                        className={`mt-1.5 text-xs ${touched.password && fieldErrors.password
+                            ? 'text-rose-400'
+                            : 'text-stone-400'
+                          }`}
+                      >
+                        {touched.password && fieldErrors.password
+                          ? fieldErrors.password
+                          : mode === 'signup'
+                            ? 'Minimum 6 characters. Salted with 16 random bytes & scrypt hashed.'
+                            : 'Password managers and paste are fully supported.'}
+                      </p>
+                    </div>
 
-                {/* Password */}
-                <div>
-                  <label
-                    htmlFor="farmer-password"
-                    className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
-                  >
-                    Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="farmer-password"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                      required
-                      value={password}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPassword(val);
-                        if (touched.password) {
-                          setFieldErrors(runValidation(username, email, val));
-                        }
-                      }}
-                      onBlur={() => handleFieldBlur('password')}
-                      placeholder={
-                        mode === 'signup'
-                          ? 'Create at least 6 characters'
-                          : 'Enter your operator password'
-                      }
-                      aria-invalid={Boolean(touched.password && fieldErrors.password)}
-                      aria-describedby="farmer-password-help"
-                      className={`w-full bg-[#080B0E] border rounded-xl pl-10 pr-12 py-3 text-sm text-white placeholder-stone-500 transition-colors focus:outline-none focus-visible:ring-2 ${
-                        touched.password && fieldErrors.password
-                          ? 'border-rose-500/60 focus-visible:ring-rose-400'
-                          : 'border-white/15 focus:border-emerald-400 focus-visible:ring-emerald-400/50'
-                      }`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiClick();
-                        setShowPassword((prev) => !prev);
-                      }}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-stone-400 hover:text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                  <p
-                    id="farmer-password-help"
-                    className={`mt-1.5 text-xs ${
-                      touched.password && fieldErrors.password
-                        ? 'text-rose-400'
-                        : 'text-stone-400'
-                    }`}
-                  >
-                    {touched.password && fieldErrors.password
-                      ? fieldErrors.password
-                      : mode === 'signup'
-                      ? 'Minimum 6 characters. Salted with 16 random bytes & scrypt hashed.'
-                      : 'Password managers and paste are fully supported.'}
-                  </p>
-                </div>
+                    {/* Live Validation Checklist (Signup Mode) */}
+                    {mode === 'signup' && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${usernameOk
+                              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                              : 'bg-stone-900/80 border-white/10 text-stone-400'
+                            }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          2+ char name
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${emailOk
+                              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                              : 'bg-stone-900/80 border-white/10 text-stone-400'
+                            }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          Valid email
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${passwordOk
+                              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                              : 'bg-stone-900/80 border-white/10 text-stone-400'
+                            }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          6+ char password
+                        </span>
+                      </div>
+                    )}
 
-                {/* Live Validation Checklist (Signup Mode) */}
-                {mode === 'signup' && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${
-                        usernameOk
-                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                          : 'bg-stone-900/80 border-white/10 text-stone-400'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      2+ char name
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${
-                        emailOk
-                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                          : 'bg-stone-900/80 border-white/10 text-stone-400'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      Valid email
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors ${
-                        passwordOk
-                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                          : 'bg-stone-900/80 border-white/10 text-stone-400'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      6+ char password
-                    </span>
-                  </div>
-                )}
-
-                {/* Submit CTA */}
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 hover:from-emerald-400 hover:to-lime-300 text-stone-950 font-bold py-3.5 px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none cursor-pointer"
-                  >
+                    {/* Submit CTA */}
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 hover:from-emerald-400 hover:to-lime-300 text-stone-950 font-bold py-3.5 px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none cursor-pointer"
+                      >
                         {submitting ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
