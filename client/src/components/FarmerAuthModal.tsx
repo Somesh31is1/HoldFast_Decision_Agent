@@ -22,6 +22,7 @@ import {
   type AuthFieldErrors,
   type AuthResponse,
   type FarmerProfile,
+  checkEmailBounce,
   decodeTokenPayload,
   loginFarmerAccount,
   normalizeEmail,
@@ -79,10 +80,19 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submittingLabel, setSubmittingLabel] = useState<string>('');
   const [verifyingSession, setVerifyingSession] = useState<boolean>(false);
   const [sessionCheckNote, setSessionCheckNote] = useState<string | null>(null);
 
   const firstInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,6 +120,30 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
     }, 1000);
     return () => clearInterval(timer);
   }, [resendCooldown]);
+
+  // Safety-net delayed bounce check once inside the OTP step (catches slower external MTAs)
+  useEffect(() => {
+    if (!isOpen || mode !== 'signup' || signupStep !== 'otp' || !email) return;
+    let cancelled = false;
+
+    const timer = setTimeout(async () => {
+      const check = await checkEmailBounce(apiUrl, email);
+      if (cancelled || !mountedRef.current) return;
+      if (check.bounced) {
+        playAlertTone();
+        setSignupStep('details');
+        setOtpCode('');
+        setServerError(
+          check.error || `Email "${normalizeEmail(email)}" does not exist.`
+        );
+      }
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, mode, signupStep, email, apiUrl]);
 
   if (!isOpen) return null;
 
@@ -216,13 +250,32 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
 
     try {
       if (mode === 'signup') {
+        setSubmittingLabel('Checking email & sending code...');
         const otpRes = await requestSignupOtp(apiUrl, { username, email, password });
+
+        // Poll IMAP bounce detection twice (~2.2s and ~4.4s) before showing the OTP input
+        setSubmittingLabel('Verifying mailbox delivery...');
+        for (const delayMs of [2200, 2200]) {
+          await new Promise((r) => setTimeout(r, delayMs));
+          if (!mountedRef.current) return;
+          const bounce = await checkEmailBounce(apiUrl, email);
+          if (!mountedRef.current) return;
+          if (bounce.bounced) {
+            playAlertTone();
+            setServerError(
+              bounce.error || `Email "${normalizeEmail(email)}" does not exist.`
+            );
+            return;
+          }
+        }
+
         playSafeChime();
         setOtpBanner(otpRes.message);
         setOtpCode('');
         setSignupStep('otp');
         setResendCooldown(30);
       } else {
+        setSubmittingLabel('Verifying Credentials...');
         const auth = await loginFarmerAccount(apiUrl, { email, password });
         playSafeChime();
         setPassword('');
@@ -233,6 +286,7 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
       playAlertTone();
       setServerError((err as Error).message || 'Authentication failed.');
     } finally {
+      setSubmittingLabel('');
       setSubmitting(false);
     }
   };
@@ -837,9 +891,10 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
                             <span>
-                              {mode === 'signup'
-                                ? 'Checking Email & Sending Code...'
-                                : 'Verifying Credentials...'}
+                              {submittingLabel ||
+                                (mode === 'signup'
+                                  ? 'Checking Email & Sending Code...'
+                                  : 'Verifying Credentials...')}
                             </span>
                           </>
                         ) : (

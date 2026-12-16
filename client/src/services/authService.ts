@@ -17,6 +17,11 @@ export interface RequestOtpResponse {
   message: string;
 }
 
+export interface BounceCheckResponse {
+  bounced: boolean;
+  error?: string;
+}
+
 export interface TokenPayloadPreview {
   email: string;
   username: string;
@@ -136,8 +141,8 @@ function getCandidateBaseUrls(primaryApiUrl: string): string[] {
 
 async function postJsonWithFallback<T>(
   primaryApiUrl: string,
-  routePath: '/auth/request-otp' | '/auth/verify-signup' | '/auth/signup' | '/auth/login',
-  actionName: 'auth-request-otp' | 'auth-verify-signup' | 'auth-signup' | 'auth-login',
+  routePath: '/auth/request-otp' | '/auth/check-bounce' | '/auth/verify-signup' | '/auth/signup' | '/auth/login',
+  actionName: 'auth-request-otp' | 'auth-check-bounce' | 'auth-verify-signup' | 'auth-signup' | 'auth-login',
   payload: Record<string, unknown>
 ): Promise<T> {
   const bases = getCandidateBaseUrls(primaryApiUrl);
@@ -247,6 +252,22 @@ export async function verifySignupOtp(
     password: input.password,
     otp: input.otp.trim(),
   });
+}
+
+export async function checkEmailBounce(
+  apiUrl: string,
+  email: string
+): Promise<BounceCheckResponse> {
+  try {
+    return await postJsonWithFallback<BounceCheckResponse>(
+      apiUrl,
+      '/auth/check-bounce',
+      'auth-check-bounce',
+      { email: normalizeEmail(email) }
+    );
+  } catch {
+    return { bounced: false };
+  }
 }
 
 export async function registerFarmerAccount(
