@@ -6,7 +6,7 @@ import {
   saveField,
 } from './resources/dynamoFields.js';
 import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
-import { registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
+import { requestSignupOtp, registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
 import { verifyToken } from './auth/cryptoUtils.js';
 
 /**
@@ -133,8 +133,22 @@ export async function handler(event: any) {
           : event.body;
     }
 
-    // 5. Farmer Auth Routes: POST /auth/signup & POST /auth/login (also works via POST / with body.action)
-    if (method === 'POST' && (path === '/auth/signup' || (path === '/' && body.action === 'auth-signup'))) {
+    // 5. Farmer Auth Routes: OTP Request, Verified Signup, and Login
+    if (method === 'POST' && (path === '/auth/request-otp' || (path === '/' && body.action === 'auth-request-otp'))) {
+      try {
+        const data = await requestSignupOtp(body);
+        return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(data) };
+      } catch (err: any) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+      }
+    }
+
+    if (
+      method === 'POST' &&
+      (path === '/auth/verify-signup' ||
+        path === '/auth/signup' ||
+        (path === '/' && (body.action === 'auth-verify-signup' || body.action === 'auth-signup')))
+    ) {
       try {
         const data = await registerFarmer(body);
         return { statusCode: 201, headers: CORS_HEADERS, body: JSON.stringify(data) };

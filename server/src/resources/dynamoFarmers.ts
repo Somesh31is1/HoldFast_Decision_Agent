@@ -1,36 +1,114 @@
-//DB and auth business logic layer
+// DB and auth business logic layer (with Layer 1 DNS MX + Layer 2 Email OTP verification)
 
-
-
-import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
-
-//aws-sdk/lib-dynamodb --> JSON to DDB format and vice versa
-
-//GetCommand --> fetches only 1 entry from partition key, from entire db, O(1) lookup, better than ScanCommand, scans and fetches entire db
-
+import crypto from 'node:crypto';
+import { DeleteCommand, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ddbDocClient } from './dynamoFields.js';
-import { createToken, hashPassword, verifyPassword } from '../auth/cryptoUtils.js';
+import {
+  createToken,
+  hashOtp,
+  hashPassword,
+  verifyOtpHash,
+  verifyPassword,
+} from '../auth/cryptoUtils.js';
+import { sendVerificationOtpEmail, verifyEmailDeliverable } from '../auth/emailVerifier.js';
 
 const FARMERS_TABLE = 'HoldfastFarmers';
+const OTP_EXPIRY_MINUTES = 10;
+const MAX_OTP_ATTEMPTS = 5;
 
 export interface FarmerRecord {
   email: string;
   username: string;
   passwordHash: string;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+interface OtpRecord {
+  email: string; // Stored under "otp#<normalized_email>" in HoldfastFarmers
+  targetEmail: string;
+  otpHash: string;
+  expiresAt: number;
+  attempts: number;
   createdAt: string;
 }
 
 const IN_MEMORY_FARMERS: Record<string, FarmerRecord> = {};
-
+const IN_MEMORY_OTPS: Record<string, OtpRecord> = {};
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+function otpKey(email: string): string {
+  return `otp#${normalizeEmail(email)}`;
+}
 
-//Farmer Registration
+async function getFarmerRecord(email: string): Promise<FarmerRecord | undefined> {
+  try {
+    const res = await ddbDocClient.send(
+      new GetCommand({
+        TableName: FARMERS_TABLE,
+        Key: { email },
+      })
+    );
+    if (res.Item) return res.Item as FarmerRecord;
+  } catch {
+    // Offline fallback below
+  }
+  return IN_MEMORY_FARMERS[email];
+}
 
-export async function registerFarmer(input: {
+async function saveOtpRecord(record: OtpRecord): Promise<void> {
+  IN_MEMORY_OTPS[record.email] = record;
+  try {
+    await ddbDocClient.send(
+      new PutCommand({
+        TableName: FARMERS_TABLE,
+        Item: record,
+      })
+    );
+  } catch {
+    // Offline fallback maintained in memory
+  }
+}
+
+async function getOtpRecord(email: string): Promise<OtpRecord | undefined> {
+  const key = otpKey(email);
+  try {
+    const res = await ddbDocClient.send(
+      new GetCommand({
+        TableName: FARMERS_TABLE,
+        Key: { email: key },
+      })
+    );
+    if (res.Item) return res.Item as OtpRecord;
+  } catch {
+    // Fallback below
+  }
+  return IN_MEMORY_OTPS[key];
+}
+
+async function deleteOtpRecord(email: string): Promise<void> {
+  const key = otpKey(email);
+  delete IN_MEMORY_OTPS[key];
+  try {
+    await ddbDocClient.send(
+      new DeleteCommand({
+        TableName: FARMERS_TABLE,
+        Key: { email: key },
+      })
+    );
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+/**
+ * Step 1 of Registration:
+ * Runs Layer 1 email checks (syntax, non-disposable, live DNS MX) + checks duplicates + emails 6-digit OTP.
+ */
+export async function requestSignupOtp(input: {
   username?: string;
   email?: string;
   password?: string;
@@ -40,42 +118,112 @@ export async function registerFarmer(input: {
   const password = input.password || '';
 
   if (username.length < 2) {
-    throw new Error('Username must be atleast 2 characters long');
-  }
-  if (!email.includes('@') || !email.includes('.')) {
-    throw new Error('Please enter a valid email address');
+    throw new Error('Username must be at least 2 characters long.');
   }
   if (password.length < 6) {
-    throw new Error('Password must be atleast 6 characters long');
+    throw new Error('Password must be at least 6 characters long.');
   }
 
+  // Layer 1: Verify email format, non-disposable domain, and real DNS MX mail servers
+  await verifyEmailDeliverable(email);
 
-  //Duplicate Email Check
-  let existing: FarmerRecord | undefined = IN_MEMORY_FARMERS[email];
-  if (!existing) {
-    try {
-      const res = await ddbDocClient.send(
-        new GetCommand({
-          TableName: FARMERS_TABLE,
-          Key: { email },
-        })
-      );
-      existing = res.Item as FarmerRecord | undefined;
-    } catch {
-      // Offline / table fallback handled in memory
-    }
-  }
-
+  // Prevent registering an already active account
+  const existing = await getFarmerRecord(email);
   if (existing) {
     throw new Error('An account with this email already exists. Please log in.');
   }
 
-  //Register farmer and create auth token
+  // Layer 2: Generate cryptographically random 6-digit OTP and send via SMTP
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const record: OtpRecord = {
+    email: otpKey(email),
+    targetEmail: email,
+    otpHash: hashOtp(email, otp),
+    expiresAt: Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000,
+    attempts: 0,
+    createdAt: new Date().toISOString(),
+  };
+
+  await saveOtpRecord(record);
+
+  try {
+    await sendVerificationOtpEmail(email, username, otp);
+  } catch (err) {
+    await deleteOtpRecord(email);
+    throw err;
+  }
+
+  return {
+    otpRequired: true,
+    email,
+    expiresInMinutes: OTP_EXPIRY_MINUTES,
+    message: `Verification code sent to ${email}. Enter the 6-digit code to finish registering.`,
+  };
+}
+
+/**
+ * Step 2 of Registration:
+ * Verifies the 6-digit OTP sent to the farmer's real inbox, then saves verified farmer to DynamoDB.
+ */
+export async function registerFarmer(input: {
+  username?: string;
+  email?: string;
+  password?: string;
+  otp?: string;
+}) {
+  const username = input.username?.trim() || '';
+  const email = normalizeEmail(input.email || '');
+  const password = input.password || '';
+  const otp = (input.otp || '').trim();
+
+  if (username.length < 2) {
+    throw new Error('Username must be at least 2 characters long.');
+  }
+  if (password.length < 6) {
+    throw new Error('Password must be at least 6 characters long.');
+  }
+
+  // Layer 1 re-check
+  await verifyEmailDeliverable(email);
+
+  const existing = await getFarmerRecord(email);
+  if (existing) {
+    throw new Error('An account with this email already exists. Please log in.');
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    throw new Error('Please enter the 6-digit verification code sent to your email.');
+  }
+
+  const otpRecord = await getOtpRecord(email);
+  if (!otpRecord) {
+    throw new Error('Verification code not found or already used. Please request a new code.');
+  }
+
+  if (Date.now() > otpRecord.expiresAt) {
+    await deleteOtpRecord(email);
+    throw new Error('Verification code expired. Please request a new code.');
+  }
+
+  if (otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+    await deleteOtpRecord(email);
+    throw new Error('Too many incorrect code attempts. Please request a new verification code.');
+  }
+
+  if (!verifyOtpHash(email, otp, otpRecord.otpHash)) {
+    await saveOtpRecord({ ...otpRecord, attempts: otpRecord.attempts + 1 });
+    const remaining = MAX_OTP_ATTEMPTS - (otpRecord.attempts + 1);
+    throw new Error(`Incorrect verification code. ${remaining} attempt(s) remaining.`);
+  }
+
+  // OTP verified -> consume OTP & persist verified farmer
+  await deleteOtpRecord(email);
 
   const newFarmer: FarmerRecord = {
     email,
     username,
     passwordHash: hashPassword(password),
+    emailVerified: true,
     createdAt: new Date().toISOString(),
   };
 
@@ -88,7 +236,7 @@ export async function registerFarmer(input: {
         Item: newFarmer,
       })
     );
-    console.log(`✅ Registered farmer '${username}' (${email}) in DynamoDB.`);
+    console.log(`✅ Verified & registered farmer '${username}' (${email}) in DynamoDB.`);
   } catch (err) {
     console.warn(`ℹ️ DynamoDB offline for HoldfastFarmers, stored in memory:`, (err as Error).message);
   }
@@ -103,36 +251,29 @@ export async function registerFarmer(input: {
   };
 }
 
-//Logging in existing farmer
-
-export async function loginFarmer(input: { email?: string, password?: string }) {
+/**
+ * Logging in an existing verified farmer
+ */
+export async function loginFarmer(input: { email?: string; password?: string }) {
   const email = normalizeEmail(input.email || '');
   const password = input.password || '';
+
   if (!email || !password) {
-    throw new Error('Email and Password are required');
-  }
-  let farmer: FarmerRecord | undefined;
-
-  try {
-    const res = await ddbDocClient.send(
-      new GetCommand({
-        TableName: FARMERS_TABLE,
-        Key: { email },
-      })
-    );
-    farmer = res.Item as FarmerRecord | undefined;
-  } catch {
-    // Offline / table fallback handled in memory
+    throw new Error('Email and password are required.');
   }
 
+  // Layer 1 check ensures fake/non-existent domains immediately report that the email doesn't exist
+  await verifyEmailDeliverable(email);
+
+  const farmer = await getFarmerRecord(email);
   if (!farmer) {
-    farmer = IN_MEMORY_FARMERS[email];
+    throw new Error(`No verified account found for "${email}". Please verify and register first.`);
   }
 
-  if (!farmer || !verifyPassword(password, farmer.passwordHash)) {
-    throw new Error('Invalid email or password');
-
+  if (!verifyPassword(password, farmer.passwordHash)) {
+    throw new Error('Incorrect password. Please try again.');
   }
+
   const token = createToken(farmer.email, farmer.username);
   return {
     token,

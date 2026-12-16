@@ -10,6 +10,13 @@ export interface AuthResponse {
   farmer: FarmerProfile;
 }
 
+export interface RequestOtpResponse {
+  otpRequired: boolean;
+  email: string;
+  expiresInMinutes: number;
+  message: string;
+}
+
 export interface TokenPayloadPreview {
   email: string;
   username: string;
@@ -127,12 +134,12 @@ function getCandidateBaseUrls(primaryApiUrl: string): string[] {
   return Array.from(new Set(candidates));
 }
 
-async function postAuthWithFallback(
+async function postJsonWithFallback<T>(
   primaryApiUrl: string,
-  routePath: '/auth/signup' | '/auth/login',
-  actionName: 'auth-signup' | 'auth-login',
+  routePath: '/auth/request-otp' | '/auth/verify-signup' | '/auth/signup' | '/auth/login',
+  actionName: 'auth-request-otp' | 'auth-verify-signup' | 'auth-signup' | 'auth-login',
   payload: Record<string, unknown>
-): Promise<AuthResponse> {
+): Promise<T> {
   const bases = getCandidateBaseUrls(primaryApiUrl);
   let lastNetworkError: Error | null = null;
 
@@ -153,7 +160,7 @@ async function postAuthWithFallback(
         });
       }
 
-      const data = (await res.json().catch(() => ({}))) as Partial<AuthResponse> & {
+      const data = (await res.json().catch(() => ({}))) as T & {
         error?: string;
       };
 
@@ -166,16 +173,7 @@ async function postAuthWithFallback(
         continue;
       }
 
-      if (!data.token || !data.farmer) {
-        throw new Error('Malformed authentication response from server.');
-      }
-
-      const authData: AuthResponse = {
-        token: data.token,
-        farmer: data.farmer,
-      };
-      saveAuthSession(authData);
-      return authData;
+      return data;
     } catch (err) {
       const error = err as Error;
       // Do not retry other backends on explicit validation/credential errors
@@ -198,14 +196,68 @@ async function postAuthWithFallback(
   );
 }
 
-export async function registerFarmerAccount(
+async function postAuthWithFallback(
+  primaryApiUrl: string,
+  routePath: '/auth/verify-signup' | '/auth/signup' | '/auth/login',
+  actionName: 'auth-verify-signup' | 'auth-signup' | 'auth-login',
+  payload: Record<string, unknown>
+): Promise<AuthResponse> {
+  const data = await postJsonWithFallback<Partial<AuthResponse>>(
+    primaryApiUrl,
+    routePath,
+    actionName,
+    payload
+  );
+
+  if (!data.token || !data.farmer) {
+    throw new Error('Malformed authentication response from server.');
+  }
+
+  const authData: AuthResponse = {
+    token: data.token,
+    farmer: data.farmer,
+  };
+  saveAuthSession(authData);
+  return authData;
+}
+
+export async function requestSignupOtp(
   apiUrl: string,
   input: { username: string; email: string; password: string }
+): Promise<RequestOtpResponse> {
+  return postJsonWithFallback<RequestOtpResponse>(
+    apiUrl,
+    '/auth/request-otp',
+    'auth-request-otp',
+    {
+      username: input.username.trim(),
+      email: normalizeEmail(input.email),
+      password: input.password,
+    }
+  );
+}
+
+export async function verifySignupOtp(
+  apiUrl: string,
+  input: { username: string; email: string; password: string; otp: string }
+): Promise<AuthResponse> {
+  return postAuthWithFallback(apiUrl, '/auth/verify-signup', 'auth-verify-signup', {
+    username: input.username.trim(),
+    email: normalizeEmail(input.email),
+    password: input.password,
+    otp: input.otp.trim(),
+  });
+}
+
+export async function registerFarmerAccount(
+  apiUrl: string,
+  input: { username: string; email: string; password: string; otp?: string }
 ): Promise<AuthResponse> {
   return postAuthWithFallback(apiUrl, '/auth/signup', 'auth-signup', {
     username: input.username.trim(),
     email: normalizeEmail(input.email),
     password: input.password,
+    otp: input.otp?.trim(),
   });
 }
 

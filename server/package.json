@@ -29,11 +29,13 @@
     "@google/generative-ai": "^0.24.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "dotenv": "^16.4.7",
+    "nodemailer": "^10.6.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/archiver": "^6.0.4",
     "@types/node": "^26.6.6",
+    "@types/nodemailer": "^8.0.2",
     "archiver": "^8.0.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",

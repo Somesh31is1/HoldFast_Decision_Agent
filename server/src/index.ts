@@ -12,7 +12,7 @@ import {
   resolveFieldOrCoordinates,
 } from './resources/dynamoFields.js';
 import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
-import { registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
+import { requestSignupOtp, registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
 import { verifyToken } from './auth/cryptoUtils.js';
 
 dotenv.config();
@@ -241,8 +241,19 @@ export const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Auth Endpoints: POST /auth/signup and POST /auth/login
-  if (req.method === 'POST' && url.pathname === '/auth/signup') {
+  // Auth Endpoints: POST /auth/request-otp, /auth/verify-signup, /auth/signup, /auth/login
+  if (req.method === 'POST' && url.pathname === '/auth/request-otp') {
+    try {
+      const payload = await readJsonBody(req);
+      const data = await requestSignupOtp(payload);
+      sendJson(res, 200, data);
+    } catch (err: any) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && (url.pathname === '/auth/verify-signup' || url.pathname === '/auth/signup')) {
     try {
       const payload = await readJsonBody(req);
       const data = await registerFarmer(payload);
@@ -268,7 +279,12 @@ export const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/') {
     try {
       const payload = await readJsonBody(req);
-      if (payload.action === 'auth-signup') {
+      if (payload.action === 'auth-request-otp') {
+        const data = await requestSignupOtp(payload);
+        sendJson(res, 200, data);
+        return;
+      }
+      if (payload.action === 'auth-verify-signup' || payload.action === 'auth-signup') {
         const data = await registerFarmer(payload);
         sendJson(res, 201, data);
         return;

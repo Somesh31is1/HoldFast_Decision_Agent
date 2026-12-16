@@ -25,10 +25,11 @@ import {
   decodeTokenPayload,
   loginFarmerAccount,
   normalizeEmail,
-  registerFarmerAccount,
+  requestSignupOtp,
   validateLoginInput,
   validateSignupInput,
   verifyFarmerSession,
+  verifySignupOtp,
 } from '../services/authService.js';
 import {
   playAlertTone,
@@ -62,9 +63,13 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
   onSessionVerified,
 }) => {
   const [mode, setMode] = useState<AuthModalMode>(initialMode);
+  const [signupStep, setSignupStep] = useState<'details' | 'otp'>('details');
   const [username, setUsername] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [otpBanner, setOtpBanner] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [touched, setTouched] = useState<{
     username?: boolean;
@@ -98,11 +103,22 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   if (!isOpen) return null;
 
   const switchMode = (nextMode: AuthModalMode) => {
     playUiClick();
     setMode(nextMode);
+    setSignupStep('details');
+    setOtpCode('');
+    setOtpBanner(null);
     setServerError(null);
     setFieldErrors({});
     setTouched({});
@@ -133,9 +149,59 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
     setFieldErrors(runValidation());
   };
 
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || submitting) return;
+    setServerError(null);
+    setSubmitting(true);
+    playUiClick();
+    try {
+      const otpRes = await requestSignupOtp(apiUrl, { username, email, password });
+      playSafeChime();
+      setOtpBanner(otpRes.message);
+      setResendCooldown(30);
+    } catch (err) {
+      playAlertTone();
+      setServerError((err as Error).message || 'Could not resend verification code.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
+
+    if (mode === 'signup' && signupStep === 'otp') {
+      if (!/^\d{6}$/.test(otpCode.trim())) {
+        playAlertTone();
+        setServerError('Please enter the 6-digit verification code sent to your email.');
+        return;
+      }
+
+      setSubmitting(true);
+      playUiClick();
+      try {
+        const auth = await verifySignupOtp(apiUrl, {
+          username,
+          email,
+          password,
+          otp: otpCode,
+        });
+        playSafeChime();
+        setPassword('');
+        setOtpCode('');
+        setSignupStep('details');
+        onAuthSuccess(auth);
+        onClose();
+      } catch (err) {
+        playAlertTone();
+        setServerError((err as Error).message || 'Invalid verification code.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     setTouched({ username: true, email: true, password: true });
 
     const errors = runValidation();
@@ -149,15 +215,20 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
     playUiClick();
 
     try {
-      const auth =
-        mode === 'signup'
-          ? await registerFarmerAccount(apiUrl, { username, email, password })
-          : await loginFarmerAccount(apiUrl, { email, password });
-
-      playSafeChime();
-      setPassword('');
-      onAuthSuccess(auth);
-      onClose();
+      if (mode === 'signup') {
+        const otpRes = await requestSignupOtp(apiUrl, { username, email, password });
+        playSafeChime();
+        setOtpBanner(otpRes.message);
+        setOtpCode('');
+        setSignupStep('otp');
+        setResendCooldown(30);
+      } else {
+        const auth = await loginFarmerAccount(apiUrl, { email, password });
+        playSafeChime();
+        setPassword('');
+        onAuthSuccess(auth);
+        onClose();
+      }
     } catch (err) {
       playAlertTone();
       setServerError((err as Error).message || 'Authentication failed.');
@@ -392,10 +463,10 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                     <KeyRound className="w-4 h-4 text-cyan-400 mt-0.5 shrink-0" />
                     <div>
                       <span className="text-xs font-semibold text-white block">
-                        Scrypt + HS256 Session Security
+                        2-Layer Email + Scrypt Security
                       </span>
                       <span className="text-[11px] text-stone-400 block">
-                        16-byte random salt, 64-byte scrypt key, timing-safe checks.
+                        Live DNS MX verification, 6-digit email OTP &amp; HS256 JWT.
                       </span>
                     </div>
                   </div>
@@ -472,6 +543,92 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
               )}
 
               <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                {mode === 'signup' && signupStep === 'otp' ? (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/35 text-xs sm:text-sm text-emerald-200 space-y-1">
+                      <div className="flex items-center gap-2 font-bold text-emerald-300">
+                        <Mail className="w-4 h-4" />
+                        <span>Real Email Ownership Verification</span>
+                      </div>
+                      <p className="text-stone-300 text-xs leading-relaxed">
+                        {otpBanner ||
+                          `Enter the 6-digit verification code sent to ${normalizeEmail(email)} (valid 10 minutes).`}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="farmer-otp"
+                        className="block text-xs font-mono font-semibold uppercase tracking-wider text-stone-300 mb-1.5"
+                      >
+                        6-Digit Verification Code
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="farmer-otp"
+                          name="otp"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          required
+                          value={otpCode}
+                          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="000000"
+                          className="w-full bg-[#080B0E] border border-white/15 focus:border-emerald-400 rounded-xl pl-10 pr-4 py-3.5 text-lg font-mono tracking-[0.4em] text-center text-white placeholder-stone-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiClick();
+                          setSignupStep('details');
+                          setServerError(null);
+                          setOtpCode('');
+                        }}
+                        className="text-stone-400 hover:text-white underline underline-offset-4 cursor-pointer"
+                      >
+                        ← Edit Email
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={resendCooldown > 0 || submitting}
+                        onClick={() => void handleResendOtp()}
+                        className="font-semibold text-cyan-400 hover:text-cyan-300 disabled:text-stone-500 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        {resendCooldown > 0
+                          ? `Resend code in ${resendCooldown}s`
+                          : 'Resend 6-digit code'}
+                      </button>
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={submitting || otpCode.length !== 6}
+                        className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 hover:from-emerald-400 hover:to-lime-300 text-stone-950 font-bold py-3.5 px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none cursor-pointer"
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Verifying Code...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-4 h-4 stroke-[2.4]" />
+                            <span>Verify Email &amp; Create Account</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
                 {/* Username (Registration only) */}
                 {mode === 'signup' && (
                   <div>
@@ -687,27 +844,29 @@ export const FarmerAuthModal: React.FC<FarmerAuthModalProps> = ({
                     disabled={submitting}
                     className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-lime-400 hover:from-emerald-400 hover:to-lime-300 text-stone-950 font-bold py-3.5 px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none cursor-pointer"
                   >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>
-                          {mode === 'signup'
-                            ? 'Registering Farmer...'
-                            : 'Verifying Credentials...'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="w-4 h-4 stroke-[2.4]" />
-                        <span>
-                          {mode === 'signup'
-                            ? 'Create Farmer Account'
-                            : 'Sign In to Mission Control'}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                        {submitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>
+                              {mode === 'signup'
+                                ? 'Checking Email & Sending Code...'
+                                : 'Verifying Credentials...'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-4 h-4 stroke-[2.4]" />
+                            <span>
+                              {mode === 'signup'
+                                ? 'Send Verification Code'
+                                : 'Sign In to Mission Control'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </>
+                )}
               </form>
 
               {/* Footer Mode Switcher */}

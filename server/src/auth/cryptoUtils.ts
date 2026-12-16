@@ -77,3 +77,18 @@ export function verifyToken(token: string): AuthTokenPayload | null {
     return null;
   }
 }
+
+export function hashOtp(email: string, otp: string): string {
+  return crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${email.trim().toLowerCase()}:${otp.trim()}`)
+    .digest('hex');
+}
+
+export function verifyOtpHash(email: string, otp: string, storedHash: string): boolean {
+  const expected = hashOtp(email, otp);
+  const actualBuf = Buffer.from(expected, 'hex');
+  const storedBuf = Buffer.from(storedHash, 'hex');
+  if (actualBuf.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, storedBuf);
+}
