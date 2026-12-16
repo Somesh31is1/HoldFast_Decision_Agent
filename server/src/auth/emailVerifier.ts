@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
+import tls from 'node:tls';
 import nodemailer from 'nodemailer';
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -69,18 +71,20 @@ function escapeHtml(text: string): string {
 
 /**
  * Layer 2 Verification:
- * Sends a 6-digit OTP verification email via SMTP (Gmail App Password / AWS SES SMTP).
+ * Sends a 6-digit OTP verification email via SMTP (Gmail App Password / AWS SES SMTP)
+ * and returns a unique Message-ID used to correlate Mailer-Daemon bounce notifications.
  */
 export async function sendVerificationOtpEmail(
   toEmail: string,
   username: string,
   otp: string
-): Promise<void> {
+): Promise<{ messageId: string }> {
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.trim();
   const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
   const smtpPort = parseInt(process.env.SMTP_PORT || '465', 10);
-  const smtpFrom = process.env.SMTP_FROM?.trim() || (smtpUser ? `"Holdfast Verification" <${smtpUser}>` : '');
+  const smtpFrom =
+    process.env.SMTP_FROM?.trim() || (smtpUser ? `"Holdfast Verification" <${smtpUser}>` : '');
 
   if (!smtpUser || !smtpPass || smtpUser.includes('your_') || smtpPass.includes('your_')) {
     throw new Error(
@@ -101,10 +105,13 @@ export async function sendVerificationOtpEmail(
     socketTimeout: 8000,
   });
 
+  const messageId = `<holdfast-${crypto.randomUUID()}@holdfast.ag>`;
+
   try {
     await transporter.sendMail({
       from: smtpFrom,
       to: toEmail,
+      messageId,
       subject: `${otp} is your Holdfast Farmer Verification Code`,
       text: [
         `Hello ${username},`,
@@ -127,6 +134,7 @@ export async function sendVerificationOtpEmail(
         </div>
       `,
     });
+    return { messageId };
   } catch (err: any) {
     const msg = String(err?.message || '');
     const code = Number(err?.responseCode || 0);
@@ -140,8 +148,163 @@ export async function sendVerificationOtpEmail(
       throw new Error(`Email "${toEmail}" does not exist or rejected mail delivery.`);
     }
     if (msg.toLowerCase().includes('invalid login') || code === 535) {
-      throw new Error('SMTP authentication failed. Check SMTP_USER and SMTP_PASS (use a Google App Password).');
+      throw new Error(
+        'SMTP authentication failed. Check SMTP_USER and SMTP_PASS (use a Google App Password).'
+      );
     }
     throw new Error(`Failed to send verification email: ${msg || 'SMTP connection error'}`);
   }
+}
+
+/**
+ * Layer 2B Bounce Detection:
+ * Inspects recent Mailer-Daemon DSN bounces over TLS IMAP (port 993) to catch
+ * non-existent mailboxes (e.g. "550 5.1.1 Address not found") that SMTP accepted asynchronously.
+ */
+export async function checkEmailBounceViaImap(params: {
+  toEmail: string;
+  messageId?: string;
+  sinceMs?: number;
+}): Promise<{ bounced: boolean; reason?: string }> {
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  const imapHost =
+    process.env.IMAP_HOST?.trim() ||
+    (smtpHost.includes('gmail.com') ? 'imap.gmail.com' : '');
+
+  if (
+    !imapHost ||
+    !smtpUser ||
+    !smtpPass ||
+    smtpUser.includes('your_') ||
+    smtpPass.includes('your_')
+  ) {
+    return { bounced: false };
+  }
+
+  const normalizedTarget = params.toEmail.trim().toLowerCase();
+  const cleanMsgId = (params.messageId || '').replace(/^<|>$/g, '').toLowerCase();
+  const sinceCutoff = (params.sinceMs || Date.now() - 120_000) - 20_000;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: { bounced: boolean; reason?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+      resolve(result);
+    };
+
+    const hardTimer = setTimeout(() => finish({ bounced: false }), 5500);
+
+    const socket = tls.connect(
+      { host: imapHost, port: 993, servername: imapHost },
+      () => {
+        // Connected over TLS; wait for server greeting
+      }
+    );
+
+    let buffer = '';
+    let stage: 'greeting' | 'login' | 'examine' | 'search' | 'fetch' | 'done' = 'greeting';
+
+    socket.on('error', () => finish({ bounced: false }));
+
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+
+      if (stage === 'greeting' && buffer.includes('* OK')) {
+        stage = 'login';
+        buffer = '';
+        socket.write(`A1 LOGIN ${JSON.stringify(smtpUser)} ${JSON.stringify(smtpPass)}\r\n`);
+        return;
+      }
+
+      if (stage === 'login' && /^A1 OK\b/m.test(buffer)) {
+        stage = 'examine';
+        buffer = '';
+        socket.write('A2 EXAMINE INBOX\r\n');
+        return;
+      }
+
+      if (stage === 'examine' && /^A2 OK\b/m.test(buffer)) {
+        stage = 'search';
+        buffer = '';
+        socket.write('A3 SEARCH FROM "mailer-daemon"\r\n');
+        return;
+      }
+
+      if (stage === 'search' && /^A3 OK\b[^\r\n]*\r\n/m.test(buffer)) {
+        const searchLine = buffer.split(/\r?\n/).find((l) => l.startsWith('* SEARCH')) || '';
+        const ids = searchLine
+          .replace('* SEARCH', '')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+
+        if (ids.length === 0) {
+          stage = 'done';
+          socket.write('A5 LOGOUT\r\n');
+          finish({ bounced: false });
+          return;
+        }
+
+        // Only inspect the 6 most recent bounce notices for sub-second response
+        const recentIds = ids.slice(-6).join(',');
+        stage = 'fetch';
+        buffer = '';
+        socket.write(`A4 FETCH ${recentIds} (INTERNALDATE BODY[TEXT])\r\n`);
+        return;
+      }
+
+      if (stage === 'fetch' && /^A4 OK\b[^\r\n]*\r\n/m.test(buffer)) {
+        const sections = buffer.split(/^\* \d+ FETCH /m).slice(1);
+        for (const sec of sections) {
+          // Strip RFC 2045 quoted-printable soft line wraps before checking recipient & Message-ID
+          const lowerSec = sec.replace(/=\r?\n/g, '').toLowerCase();
+          const hasBounceSignal =
+            lowerSec.includes('address not found') ||
+            lowerSec.includes('550-5.1.1') ||
+            lowerSec.includes('5.1.1') ||
+            lowerSec.includes('user unknown') ||
+            lowerSec.includes('does not exist') ||
+            lowerSec.includes('no such user') ||
+            lowerSec.includes('undeliverable') ||
+            lowerSec.includes('550 ');
+
+          if (!hasBounceSignal) continue;
+
+          const matchedById = cleanMsgId.length > 0 && lowerSec.includes(cleanMsgId);
+          const dateMatch = sec.match(/INTERNALDATE "([^"]+)"/)?.[1];
+          const msgTimeMs = dateMatch ? Date.parse(dateMatch) : NaN;
+          const isRecent = !Number.isNaN(msgTimeMs) ? msgTimeMs >= sinceCutoff : true;
+          const matchedByEmailAndTime = isRecent && lowerSec.includes(normalizedTarget);
+
+          if (matchedById || matchedByEmailAndTime) {
+            stage = 'done';
+            socket.write('A5 LOGOUT\r\n');
+            finish({
+              bounced: true,
+              reason: `Email "${normalizedTarget}" does not exist. The mail server bounced delivery (Address not found).`,
+            });
+            return;
+          }
+        }
+
+        stage = 'done';
+        socket.write('A5 LOGOUT\r\n');
+        finish({ bounced: false });
+        return;
+      }
+
+      if (/^A\d+ (NO|BAD)\b/m.test(buffer)) {
+        finish({ bounced: false });
+      }
+    });
+  });
 }

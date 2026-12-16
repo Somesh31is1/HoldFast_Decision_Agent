@@ -6,7 +6,12 @@ import {
   saveField,
 } from './resources/dynamoFields.js';
 import { askHoldfastAdvisor } from './agent/geminiAdvisor.js';
-import { requestSignupOtp, registerFarmer, loginFarmer } from './resources/dynamoFarmers.js';
+import {
+  checkSignupEmailBounce,
+  loginFarmer,
+  registerFarmer,
+  requestSignupOtp,
+} from './resources/dynamoFarmers.js';
 import { verifyToken } from './auth/cryptoUtils.js';
 
 /**
@@ -133,7 +138,7 @@ export async function handler(event: any) {
           : event.body;
     }
 
-    // 5. Farmer Auth Routes: OTP Request, Verified Signup, and Login
+    // 5. Farmer Auth Routes: OTP Request, Bounce Check, Verified Signup, and Login
     if (method === 'POST' && (path === '/auth/request-otp' || (path === '/' && body.action === 'auth-request-otp'))) {
       try {
         const data = await requestSignupOtp(body);
@@ -141,6 +146,11 @@ export async function handler(event: any) {
       } catch (err: any) {
         return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
       }
+    }
+
+    if (method === 'POST' && (path === '/auth/check-bounce' || (path === '/' && body.action === 'auth-check-bounce'))) {
+      const data = await checkSignupEmailBounce(body);
+      return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(data) };
     }
 
     if (

@@ -10,7 +10,11 @@ import {
   verifyOtpHash,
   verifyPassword,
 } from '../auth/cryptoUtils.js';
-import { sendVerificationOtpEmail, verifyEmailDeliverable } from '../auth/emailVerifier.js';
+import {
+  checkEmailBounceViaImap,
+  sendVerificationOtpEmail,
+  verifyEmailDeliverable,
+} from '../auth/emailVerifier.js';
 
 const FARMERS_TABLE = 'HoldfastFarmers';
 const OTP_EXPIRY_MINUTES = 10;
@@ -28,6 +32,8 @@ interface OtpRecord {
   email: string; // Stored under "otp#<normalized_email>" in HoldfastFarmers
   targetEmail: string;
   otpHash: string;
+  messageId?: string;
+  sentAt?: number;
   expiresAt: number;
   attempts: number;
   createdAt: string;
@@ -135,11 +141,13 @@ export async function requestSignupOtp(input: {
 
   // Layer 2: Generate cryptographically random 6-digit OTP and send via SMTP
   const otp = crypto.randomInt(100000, 1000000).toString();
+  const sentAt = Date.now();
   const record: OtpRecord = {
     email: otpKey(email),
     targetEmail: email,
     otpHash: hashOtp(email, otp),
-    expiresAt: Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000,
+    sentAt,
+    expiresAt: sentAt + OTP_EXPIRY_MINUTES * 60 * 1000,
     attempts: 0,
     createdAt: new Date().toISOString(),
   };
@@ -147,7 +155,8 @@ export async function requestSignupOtp(input: {
   await saveOtpRecord(record);
 
   try {
-    await sendVerificationOtpEmail(email, username, otp);
+    const mailResult = await sendVerificationOtpEmail(email, username, otp);
+    await saveOtpRecord({ ...record, messageId: mailResult.messageId });
   } catch (err) {
     await deleteOtpRecord(email);
     throw err;
@@ -159,6 +168,33 @@ export async function requestSignupOtp(input: {
     expiresInMinutes: OTP_EXPIRY_MINUTES,
     message: `Verification code sent to ${email}. Enter the 6-digit code to finish registering.`,
   };
+}
+
+/**
+ * Checks whether Gmail/SMTP bounced the recent OTP email (e.g. "Address not found").
+ */
+export async function checkSignupEmailBounce(input: { email?: string }) {
+  const email = normalizeEmail(input.email || '');
+  if (!email) {
+    return { bounced: false };
+  }
+
+  const otpRecord = await getOtpRecord(email);
+  const result = await checkEmailBounceViaImap({
+    toEmail: email,
+    messageId: otpRecord?.messageId,
+    sinceMs: otpRecord?.sentAt,
+  });
+
+  if (result.bounced) {
+    await deleteOtpRecord(email);
+    return {
+      bounced: true,
+      error: result.reason || `Email "${email}" does not exist.`,
+    };
+  }
+
+  return { bounced: false };
 }
 
 /**
