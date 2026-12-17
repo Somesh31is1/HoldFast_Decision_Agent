@@ -1,11 +1,11 @@
 # 🌾 Holdfast — The Planting-Day Decision Agent for Alexa+
 
 > **Precision Agriculture Space Weather & GPS Scintillation Advisor**  
-> An open-source, serverless decision agent built for **Alexa+**, **AWS Serverless**, and the **Model Context Protocol (MCP)** to protect precision planting rigs from solar storms and ionospheric GPS auto-steer drift.
+> An open-source, serverless decision agent built for **Alexa+**, **AWS Serverless**, and the **Model Context Protocol (MCP)** to protect precision planting rigs from solar storms and ionospheric GPS auto-steer drift — secured with **DynamoDB Farmer Authentication** and **2-Layer Real Email Verification**.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B%20%7C%2024.x-green.svg)](https://nodejs.org/)
 [![AWS Lambda](https://img.shields.io/badge/AWS-Lambda%20Serverless-orange.svg)](https://aws.amazon.com/lambda/)
 [![Amazon DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-blueviolet.svg)](https://aws.amazon.com/dynamodb/)
 [![Google Gemini](https://img.shields.io/badge/Google-Gemini%202.5%20Flash-4285F4.svg)](https://ai.google.dev/)
@@ -19,15 +19,16 @@
 1. [The Real-World Problem](#-the-real-world-problem)
 2. [The Solution: Holdfast](#-the-solution-holdfast)
 3. [System Architecture](#-system-architecture)
-4. [Scientific Rigor & Physics Engine](#-scientific-rigor--physics-engine)
-5. [Key Capabilities](#-key-capabilities)
-6. [How to Verify NOAA SWPC Real-Time Data](#-how-to-verify-noaa-swpc-real-time-data)
-7. [Repository Structure](#-repository-structure)
-8. [Quickstart & Local Setup](#-quickstart--local-setup)
-9. [Running Test Suites](#-running-test-suites)
-10. [AWS Cloud Deployment](#-aws-cloud-deployment)
-11. [Hackathon Track Alignment](#-hackathon-track-alignment)
-12. [License](#-license)
+4. [Farmer Authentication & 2-Layer Email Verification](#-farmer-authentication--2-layer-email-verification)
+5. [Scientific Rigor & Physics Engine](#-scientific-rigor--physics-engine)
+6. [Key Capabilities](#-key-capabilities)
+7. [How to Verify NOAA SWPC Real-Time Data](#-how-to-verify-noaa-swpc-real-time-data)
+8. [Repository Structure](#-repository-structure)
+9. [Quickstart & Local Setup](#-quickstart--local-setup)
+10. [Running Test Suites](#-running-test-suites)
+11. [AWS Cloud Deployment](#-aws-cloud-deployment)
+12. [Hackathon Track Alignment](#-hackathon-track-alignment)
+13. [License](#-license)
 
 ---
 
@@ -51,16 +52,17 @@ Traditional weather forecasts only predict atmospheric weather (rain, wind, temp
 
 **Holdfast** is an intelligent, voice-first decision agent for **Alexa+** that bridges real-time astrophysics with on-farm precision operations. 
 
-Farmers speak naturally to Alexa from their kitchen or tractor cab:
+Farmers sign in with a verified email account and speak naturally to Alexa from their kitchen or tractor cab:
 > *"Alexa, can I plant the North Field today?"*  
 > *"What is the solar Kp index right now?"*  
 > *"How accurate will my tractor auto-steer be this afternoon?"*
 
 Holdfast autonomously:
-1. **Retrieves Farm Acreage & Crop:** Looks up field coordinates and crop parameters from **Amazon DynamoDB**.
-2. **Ingests Live Space Weather:** Queries the **NOAA Space Weather Prediction Center (SWPC)** for live planetary magnetometer observations ($Kp$ index, NOAA $G0\text{--}G5$ scale).
-3. **Executes Appleton-Hartree Plasma Physics:** Calculates geomagnetic dipole coordinates ($\Phi$), models local Total Electron Content ($\text{TECU}$), computes electromagnetic carrier phase delay, and detects RTK cycle-slip probability over a standard $12\text{ km}$ differential baseline.
-4. **Synthesizes Spoken Advice via Google Gemini 2.5 Flash:** Provides actionable, grounded guidance in milliseconds:
+1. **Authenticates Verified Farmers:** Confirms operator identity with **AWS DynamoDB** (`HoldfastFarmers`), salted `scrypt` password hashing, and **2-Layer Real Email Verification** (DNS MX + 6-digit SMTP OTP + IMAP bounce detection).
+2. **Retrieves Farm Acreage & Crop:** Looks up field coordinates and crop parameters from **Amazon DynamoDB** (`HoldfastFields`).
+3. **Ingests Live Space Weather:** Queries the **NOAA Space Weather Prediction Center (SWPC)** for live planetary magnetometer observations ($Kp$ index, NOAA $G0\text{--}G5$ scale).
+4. **Executes Appleton-Hartree Plasma Physics:** Calculates geomagnetic dipole coordinates ($\Phi$), models local Total Electron Content ($\text{TECU}$), computes electromagnetic carrier phase delay, and detects RTK cycle-slip probability over a standard $12\text{ km}$ differential baseline.
+5. **Synthesizes Spoken Advice via Google Gemini 2.5 Flash:** Provides actionable, grounded guidance in milliseconds:
    > *"Safe to plant. Ionospheric TEC is quiet (15.4 TECU, Geomag Lat: 12.8°). Tractor RTK auto-steer is FIXED with only 1.2 inches of residual drift."*
 
 ---
@@ -69,46 +71,102 @@ Holdfast autonomously:
 
 ```
                       ┌────────────────────────────────────────┐
-                      │    Farmer Voice / Alexa+ Device        │
-                      └──────────────────┬─────────────────────┘
-                                         │ Web Speech / Audio
-                                         ▼
-                      ┌────────────────────────────────────────┐
-                      │   Alexa+ Voice Station (Holdfast UI)   │
+                      │    Farmer Browser / Alexa+ Device      │
+                      │  • FarmerAuthModal (2-Step Email OTP)  │
                       │  • Zero-Delay Web Speech Recognition   │
-                      │  • 650ms Auto-Commit Silence Detector  │
                       │  • Full-Duplex Echo Prevention         │
                       └──────────────────┬─────────────────────┘
-                                         │ POST / (JSON)
+                                         │ HTTPS JSON (/api or AWS Gateway)
                                          ▼
                  ┌──────────────────────────────────────────────────┐
                  │       Serverless Engine (AWS Lambda / Node)      │
-                 └──────────────┬───────────────────┬───────────────┘
-                                │                   │
-       ┌────────────────────────┴───────┐   ┌───────┴────────────────────────┐
-       ▼                                ▼   ▼                                ▼
-┌──────────────┐               ┌────────────────┐                   ┌────────────────┐
-│  NOAA SWPC   │               │ Amazon DynamoDB│                   │ Google Gemini  │
-│ Live Planetary               │ Farm Field     │                   │ 2.5 Flash      │
-│ Magnetometer │               │ Registry       │                   │ Advisor Agent  │
-│ JSON Feed    │               │ (Fields/Crops) │                   │ (Guardrailed)  │
-└──────┬───────┘               └────────────────┘                   └────────────────┘
-       │ Kp, time_tag
-       ▼
-┌──────────────────────────────────────────────────┐
-│   Appleton-Hartree Plasma Physics Engine         │
-│   • Dipole Geomagnetic Lat Transform (80.5° N)   │
-│   • Diurnal Solar Photoionization Angle          │
-│   • TECU Calculation: Δρ = (40.3 · TEC) / f²     │
-│   • RTK Cycle-Slip Baseline Gradient (<2 mm/km)  │
-└──────────────────────┬───────────────────────────┘
-                       │
-                       ▼
-       Verdict & Spoken Actionable Decision
-       • RTK_FIXED (≤ 1.2 in)   ──► SAFE TO PLANT
-       • RTK_FLOAT (2 - 5 in)   ──► CAUTION ADVISED
-       • CYCLE_SLIP (> 10 in)   ──► HOLD OFF ON PLANTING
+                 │       Zero-Native-Dependency esbuild Bundle      │
+                 └──────┬────────────────┬─────────────────┬────────┘
+                        │                │                 │
+       ┌────────────────┘                ▼                 └──────────────────┐
+       ▼                       ┌───────────────────┐                            ▼
+┌──────────────┐               │  Amazon DynamoDB  │                   ┌────────────────┐
+│  NOAA SWPC   │               │ • HoldfastFields  │                   │ Google Gemini  │
+│ Live Planetary               │ • HoldfastFarmers │                   │ 2.5 Flash      │
+│ Magnetometer │               │   (Users & OTPs)  │                   │ Advisor Agent  │
+│ JSON Feed    │               └─────────┬─────────┘                   └────────────────┘
+└──────┬───────┘                         │
+       │ Kp, time_tag                    │ Layer 1 + Layer 2 Email Verification
+       ▼                                 ▼
+┌────────────────────────────┐ ┌───────────────────────────────────────┐
+│ Appleton-Hartree Physics   │ │ • node:dns/promises (Live MX Check)   │
+│ • Dipole Geomag Lat (Φ)    │ │ • nodemailer (SMTP 465 OTP Delivery)  │
+│ • TECU & Phase Delay (Δρ)  │ │ • node:tls (IMAP 993 Bounce Catch)    │
+│ • RTK Cycle-Slip Detector  │ │ • node:crypto (scrypt-64 + HS256 JWT) │
+└────────────────────────────┘ └───────────────────────────────────────┘
 ```
+
+---
+
+## 🔐 Farmer Authentication & 2-Layer Email Verification
+
+Holdfast provides a production-ready **Farmer Registration, Login, and Session Verification** system with **zero native C++ dependencies** (`node:crypto`, `node:dns/promises`, `node:tls`), guaranteeing seamless cross-platform deployment to **AWS Lambda (`nodejs24.x`)**.
+
+### End-to-End Registration & Login Workflow
+
+```
+[1. Registration Request] (POST /auth/request-otp)
+   Farmer enters: Username + Email + Password (≥ 6 chars)
+         │
+         ▼ Layer 1 Check (emailVerifier.ts)
+   • Strict RFC Email Regex
+   • Blocks 15+ disposable burner domains (mailinator, yopmail, tempmail, etc.)
+   • Live DNS MX Lookup (dns.resolveMx with 4s timeout) ──► Rejects fake domains/typos
+         │
+         ▼ Duplicate Check (dynamoFarmers.ts)
+   • O(1) DynamoDB GetCommand on `HoldfastFarmers` (Partition Key: `email`)
+         │
+         ▼ Layer 2A Delivery (nodemailer + SMTP 465)
+   • Generates cryptographically random 6-digit OTP (`crypto.randomInt`)
+   • Stores HMAC-SHA256 OTP hash (`otp#<email>`, 10-min expiry, max 5 attempts) in DynamoDB
+   • Emails OTP tagged with unique `Message-ID: <holdfast-<uuid>@holdfast.ag>`
+         │
+         ▼ Layer 2B Automatic Bounce Guard (POST /auth/check-bounce)
+   • Modal displays "Verifying mailbox delivery..." and polls at 2.2s & 4.4s (+4s safety net)
+   • Backend opens read-only TLS IMAP (`EXAMINE INBOX` on `imap.gmail.com:993`)
+   • Detects `mailer-daemon` bounces (`550 5.1.1 Address not found` / `does not exist`)
+   • If bounced ──► deletes pending OTP & blocks fake inbox immediately!
+         │
+         ▼
+[2. OTP Confirmation] (POST /auth/verify-signup)
+   • Farmer enters 6-digit code from their real inbox
+   • Backend verifies via constant-time `crypto.timingSafeEqual()`, deletes OTP record
+   • Hashes password with 16-byte random salt + 64-byte `scryptSync` (`salt:hash`)
+   • Saves `{ email, username, passwordHash, emailVerified: true, createdAt }` to DynamoDB
+   • Returns signed 7-day HS256 JWT session token
+         │
+         ▼
+[3. Returning Farmer Login & Session Check] (POST /auth/login & GET /auth/me)
+   • Login runs Layer 1 MX check + `GetCommand` lookup + `timingSafeEqual` password check
+   • Browser caches token in `localStorage` and validates on reload via `GET /auth/me`
+```
+
+### Authentication Tools & Cryptography Stack
+
+| Layer / Responsibility | Tool / Module Used | How It Works |
+| :--- | :--- | :--- |
+| **Password Hashing** | `node:crypto` (`randomBytes`, `scryptSync`, `timingSafeEqual`) | Per-user 16-byte random salt + memory-hard 64-byte `scrypt` key prevents rainbow-table and GPU cracking, compared in constant time. |
+| **Stateless Sessions** | `node:crypto` (`createHmac('sha256')`, `base64url`) | Signs 7-day HS256 JSON Web Tokens verified statelessly in microseconds on AWS Lambda without session-store overhead. |
+| **Layer 1 Email Check** | `node:dns/promises` (`resolveMx`) | Verifies active Mail Exchange (MX) records in real time (4s timeout) and blocks disposable email domains. |
+| **Layer 2A OTP Email** | `nodemailer` (SMTP SSL port `465`) | Sends HTML + plain-text 6-digit OTP verification codes via Gmail App Password or AWS SES SMTP with correlated `Message-ID`. |
+| **Layer 2B Bounce Catch** | `node:tls` (Read-only IMAP port `993`) | Inspects recent `mailer-daemon` Delivery Status Notifications (`EXAMINE INBOX`) to catch non-existent `@gmail.com` / external mailboxes. |
+| **Cloud User Store** | `@aws-sdk/lib-dynamodb` (`GetCommand`, `PutCommand`, `DeleteCommand`) | Persists verified farmer profiles and pending OTP records in Amazon DynamoDB **`HoldfastFarmers`** (with local in-memory offline fallback). |
+| **Frontend Auth UI** | `authService.ts` + `FarmerAuthModal.tsx` | Multi-endpoint fallback (`/api` $\rightarrow$ AWS Lambda $\rightarrow$ `localhost:3000`), 2-step OTP modal, live field validation, and session inspector. |
+
+### Auth API Endpoints
+
+| Route (`REST`) | Smart Root `POST /` Action | Purpose |
+| :--- | :--- | :--- |
+| `POST /auth/request-otp` | `action: "auth-request-otp"` | Runs Layer 1 DNS MX check, checks duplicates, saves hashed OTP, emails 6-digit code. |
+| `POST /auth/check-bounce` | `action: "auth-check-bounce"` | Queries TLS IMAP for `mailer-daemon` bounces; cleans up OTP & returns bounce error if fake. |
+| `POST /auth/verify-signup` *(or `/auth/signup`)* | `action: "auth-verify-signup"` *(or `"auth-signup"`)* | Verifies 6-digit OTP, creates `scrypt`-hashed farmer in `HoldfastFarmers`, returns JWT. |
+| `POST /auth/login` | `action: "auth-login"` | Validates email + password against `HoldfastFarmers` and returns a 7-day JWT. |
+| `GET /auth/me` | *(Bearer Header)* | Verifies `Authorization: Bearer <token>` signature & expiration and returns `{ farmer }`. |
 
 ---
 
@@ -137,24 +195,28 @@ $$\Delta_{\text{diff}} = \frac{\text{Gradient}_{\text{iono}} \cdot B}{1000}$$
 
 ## ✨ Key Capabilities
 
-1. **🎙️ Alexa+ Voice Station:**
+1. **🔐 Verified Farmer Portal & Two-Layer Email Auth:**
+   - Dedicated login/registration modal (`FarmerAuthModal`) with live client/server validation, password visibility toggle, session inspector (`/auth/me`), and operator badge.
+   - Prevents fake or disposable emails via live DNS MX checks, 6-digit email OTP verification, and automatic Gmail IMAP bounce detection.
+
+2. **🎙️ Alexa+ Voice Station:**
    - Real-time speech-to-text with a dynamic **650ms silence auto-commit timer** and immediate tap-to-send.
    - Echo-free speech synthesis with strict audio state tokens to eliminate overlapping voices or infinite loops.
    - Domain-scoped: Responds contextually to planting, crops, solar storms, and GPS drift, while politely declining off-topic trivia.
 
-2. **🛰️ Live Satellite Photographic Map:**
+3. **🛰️ Live Satellite Photographic Map:**
    - Integrated Google Hybrid satellite imagery.
    - Click-to-pin anywhere on Earth with coordinate auto-detection, reverse geocoding, and field registration.
 
-3. **⚡ Space Weather Scenario Simulator:**
-   - Instant 1-click toggles to test tractor response under **Live NOAA Feed (Calm)**, **Simulated G2 Moderate Storm ($Kp = 5.5$)**, and **Simulated G4 Severe Solar Storm ($Kp = 7.8$)**.
+4. **⚡ Space Weather Scenario Simulator:**
+   - Instant 1-click toggles to test tractor response under **Live NOAA Feed (Calm)**, **Simulated G2 Moderate Storm ($Kp = 5.5$)**, and **Simulated G4 Severe Solar Storm ($Kp = 7.8$)**, plus custom $Kp$ slider.
 
-4. **💾 Amazon DynamoDB Farm Registry:**
-   - Register fields with customizable free-text crop names (Corn, Soybeans, Cotton, Wheat, Rice, etc.).
+5. **💾 Amazon DynamoDB Farm Registry:**
+   - Register fields with customizable free-text crop names (Corn, Soybeans, Cotton, Wheat, Rice, etc.) persisted in `HoldfastFields`.
    - Instant one-tap navigation to stored acreage.
 
-5. **🎨 Modern Obsidian-Emerald UI:**
-   - High-contrast, glare-resistant agricultural dark theme (`#0B0C0B` carbon obsidian, `#10B981` botanical emerald, and `#F59E0B` harvest amber).
+6. **🎨 Modern Obsidian-Emerald UI:**
+   - High-contrast, glare-resistant agricultural dark theme (`#060708` carbon obsidian, `#10B981` botanical emerald, and `#F59E0B` harvest amber).
    - Generous 10–15 mouse scroll vertical rhythm with smooth spacing and clear typography for rugged outdoor tractor tablets.
 
 ---
@@ -189,43 +251,51 @@ Compare the reading directly on NOAA's official portal:
 
 ```
 Amazon Hackathon/
-├── README.md                     # Comprehensive project documentation
+├── README.md                     # Comprehensive project & auth documentation
 ├── LICENSE                       # MIT Open Source License
 ├── .gitignore                    # Git ignore file (excludes secrets & builds)
 │
 ├── server/                       # Backend & Cloud Infrastructure
-│   ├── package.json              # Express, MCP SDK, AWS SDK, Google GenAI
-│   ├── tsconfig.json             # TypeScript configuration
+│   ├── package.json              # MCP SDK, AWS DynamoDB SDK, Google GenAI, Nodemailer
+│   ├── tsconfig.json             # TypeScript configuration (NodeNext strict)
+│   ├── .env.example              # Environment template (AWS, Gemini, JWT, SMTP)
 │   ├── scripts/
-│   │   └── bundleLambda.ts       # Standalone zero-dependency AWS Lambda packager
+│   │   └── bundleLambda.ts       # Standalone esbuild AWS Lambda packager
 │   ├── dist/
-│   │   └── holdfast-lambda.zip   # Packaged AWS Lambda deployment artifact
+│   │   └── holdfast-lambda.zip   # Packaged AWS Lambda deployment artifact (~0.24 MB)
 │   └── src/
-│       ├── index.ts              # Local HTTP development server
-│       ├── lambda.ts             # AWS Lambda serverless handler
+│       ├── index.ts              # Local HTTP & MCP SSE server + auth routes
+│       ├── lambda.ts             # AWS Lambda serverless handler + auth routes
 │       ├── types/index.ts        # Shared TypeScript data contracts
+│       ├── auth/
+│       │   ├── cryptoUtils.ts    # Scrypt password hashing, OTP HMAC & HS256 JWT
+│       │   └── emailVerifier.ts  # Layer 1 DNS MX check + Layer 2 SMTP OTP & IMAP bounce detection
 │       ├── tools/
 │       │   ├── spaceWeather.ts   # Live NOAA SWPC API client
 │       │   └── driftCalculator.ts# Appleton-Hartree physics engine
 │       ├── resources/
-│       │   └── dynamoFields.ts   # Amazon DynamoDB registry + local fallback
+│       │   ├── dynamoFields.ts   # Amazon DynamoDB field registry (HoldfastFields) + fallback
+│       │   └── dynamoFarmers.ts  # Amazon DynamoDB farmer/OTP store (HoldfastFarmers) + fallback
 │       ├── agent/
 │       │   └── geminiAdvisor.ts  # Google Gemini 2.5 Flash decision advisor
 │       └── test-step*.ts         # Unit & integration verification test suites
 │
 └── client/                       # Frontend Web Application
-    ├── package.json              # React 19, Vite, Tailwind CSS v4, Lucide
-    ├── vite.config.ts            # Vite build configuration
+    ├── package.json              # React 19, Vite, Tailwind CSS v4, Lucide, Leaflet
+    ├── vite.config.ts            # Vite dev server + /api proxy to AWS Lambda
     ├── index.html                # HTML entry point with modern fonts
     └── src/
-        ├── App.tsx               # Main Obsidian-Emerald dashboard
+        ├── App.tsx               # Main Obsidian-Emerald dashboard & auth orchestration
+        ├── config.ts             # API endpoint configuration & preset farms
         ├── main.tsx              # React application root
         ├── index.css             # Tailwind v4 theme & typography styling
         ├── services/
+        │   ├── authService.ts    # Auth API client, bounce polling, validation & JWT storage
         │   ├── speech.ts         # Alexa+ Web Speech recognition & TTS engine
         │   └── audioEffects.ts   # Web Audio API synthesizer for tactile UI audio & chimes
         └── components/
-            ├── Navbar.tsx                # Aerospace mission control navigation bar with live UTC clock
+            ├── Navbar.tsx                # Mission control navbar with operator login/profile pill & UTC clock
+            ├── FarmerAuthModal.tsx       # 2-Step Email OTP Registration, Login & Session Inspector modal
             ├── AmbientBackground.tsx     # 60fps dynamic solar wind ionospheric particle canvas
             ├── AlexaVoiceDeck.tsx        # Multi-state voice orb, frequency bars & conversational terminal
             ├── SatelliteFieldMap.tsx     # Photographic satellite map with HUD crosshairs & GPS detector
@@ -244,29 +314,40 @@ Amazon Hackathon/
 ## 🚀 Quickstart & Local Setup
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) v18.0.0 or higher
+- [Node.js](https://nodejs.org/) v20.0.0 or higher (recommended: Node.js 24 LTS)
 - `npm` v9.0.0 or higher
+- **Gmail Account + 16-char Google App Password** *(for Layer 2 real Email OTP & IMAP bounce detection)*
 - *(Optional)* Google Gemini API Key (Get a free key from [Google AI Studio](https://aistudio.google.com/))
-- *(Optional)* AWS Credentials (if using live DynamoDB rather than local fallback)
+- *(Optional)* AWS Credentials (if connecting locally to live DynamoDB tables)
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/<your-username>/holdfast-alexa-decision-agent.git
-cd holdfast-alexa-decision-agent
+git clone https://github.com/Somesh31is1/HoldFast_Decision_Agent.git
+cd HoldFast_Decision_Agent
 ```
 
 ### 2. Configure Environment Variables
-Create a `.env` file in the `server/` directory:
+Create a `.env` file in the `server/` directory from `.env.example`:
 ```bash
 cd server
 cp .env.example .env   # Or create server/.env manually
 ```
-Add your keys (fallback values will activate automatically if omitted):
+Configure your keys inside `server/.env`:
 ```env
 PORT=3000
-GEMINI_API_KEY=your_gemini_api_key_here
 AWS_REGION=us-east-1
-DYNAMODB_TABLE_NAME=HoldfastFarmFields
+AWS_ACCESS_KEY_ID=your_aws_access_key_here
+AWS_SECRET_ACCESS_KEY=your_aws_secret_key_here
+GEMINI_API_KEY=your_gemini_api_key_here
+
+# Generate JWT_SECRET via: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+JWT_SECRET=your_random_64_char_hex_secret
+
+# Layer 2 Real Email OTP & IMAP Bounce Detection (Gmail App Password)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=your_gmail@gmail.com
+SMTP_PASS=your_16_char_google_app_password
 ```
 
 ### 3. Install & Build Backend
@@ -291,7 +372,7 @@ npm run dev
 
 ## 🧪 Running Test Suites
 
-The backend includes test scripts verifying every component:
+The backend includes verification scripts for each layer:
 
 ```bash
 cd server
@@ -301,6 +382,9 @@ npm run test:step1
 
 # Step 2: Verify Appleton-Hartree physics & RTK cycle-slip math
 npm run test:step2
+
+# Step 3: Verify MCP Server & Streamable HTTP routes
+npm run test:step3
 
 # Step 4: Verify Google Gemini 2.5 Flash decision advisor
 npm run test:step4
@@ -315,20 +399,24 @@ Holdfast is designed for serverless execution on **AWS Lambda** behind **Amazon 
 1. **Bundle the Lambda Artifact:**
    ```bash
    cd server
-   npm run bundle:lambda
+   npm run bundle
    ```
-   This generates a zero-dependency deployment archive at `server/dist/holdfast-lambda.zip` (`~0.17 MB`).
+   This bundles `src/lambda.ts` (including `nodemailer` and pure-Node auth/physics modules) into `server/dist/holdfast-lambda.zip` (`~0.24 MB`).
 
-2. **Deploy to AWS Lambda:**
-   - **Runtime:** Node.js 20.x or 22.x
-   - **Handler:** `lambda.handler`
-   - **Architecture:** x86_64 or arm64
-   - **Memory:** 256 MB
-   - **Timeout:** 10 seconds
+2. **Deploy to AWS Lambda (`holdfast-mcp`):**
+   - **Runtime:** `Node.js 24.x` (`nodejs24.x`)
+   - **Handler:** `index.handler`
+   - **Architecture:** `x86_64` or `arm64`
+   - **Memory:** `256 MB`
+   - **Timeout:** `10 seconds` *(gives headroom for live NOAA API, Gemini AI, SMTP 465 OTP send, and IMAP 993 bounce checks)*
+   - **Lambda Environment Variables:** Set `GEMINI_API_KEY`, `JWT_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS`. *(Do not set `AWS_REGION` or IAM keys in Lambda — Lambda injects its Execution Role automatically.)*
 
-3. **Configure DynamoDB Table:**
-   - **Table Name:** `HoldfastFarmFields`
-   - **Partition Key:** `fieldId` (String)
+3. **Configure Amazon DynamoDB Tables (`us-east-1`):**
+   - **Table 1 — Farm Fields (`HoldfastFields`):**
+     - Partition Key: `fieldID` (`String`)
+   - **Table 2 — Farmers & Email OTPs (`HoldfastFarmers`):**
+     - Partition Key: `email` (`String`, lowercase normalized)
+   - Attach `AmazonDynamoDBFullAccess` (or scoped Get/Put/Delete/Scan permissions for both tables) to your Lambda Execution Role.
 
 ---
 
@@ -337,8 +425,8 @@ Holdfast is designed for serverless execution on **AWS Lambda** behind **Amazon 
 | Track / Challenge | How Holdfast Qualifies |
 | :--- | :--- |
 | **Amazon Alexa+ Track** | Full duplex, natural voice interaction designed for Alexa+ farm cab devices. Zero-delay speech engine with context-aware, agricultural decision synthesis. |
-| **AWS Builder Challenge** | 100% serverless cloud architecture using **AWS Lambda**, **Amazon API Gateway**, and **Amazon DynamoDB** within the AWS Free Tier. |
-| **Open Source Challenge** | Openly licensed under the **MIT License**, implementing standard **Model Context Protocol (MCP)** tools and verifiable public data endpoints. |
+| **AWS Builder Challenge** | 100% serverless cloud architecture using **AWS Lambda** (`nodejs24.x`), **Amazon API Gateway**, and **Amazon DynamoDB** (`HoldfastFields` & `HoldfastFarmers`) within the AWS Free Tier. |
+| **Open Source Challenge** | Openly licensed under the **MIT License**, implementing standard **Model Context Protocol (MCP)** tools, zero-dependency cryptography, and verifiable public data endpoints. |
 
 ---
 
